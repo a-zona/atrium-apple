@@ -509,11 +509,12 @@ struct ChatSectionTests {
             calendar: Self.calendar
         )
         #expect(sections.map(\.kind) == [.pinned, .today, .week, .month, .older])
-        #expect(sections.first?.chats == [pinned])
-        #expect(sections[1].chats == [today])
-        #expect(sections[2].chats == [threeDays])
-        #expect(sections[3].chats == [tenth])
-        #expect(sections[4].chats == [older])
+        // Compare by id: @Model classes are not Equatable, so array == won't compile.
+        #expect(sections.first?.chats.map(\.id) == [pinned.id])
+        #expect(sections[1].chats.map(\.id) == [today.id])
+        #expect(sections[2].chats.map(\.id) == [threeDays.id])
+        #expect(sections[3].chats.map(\.id) == [tenth.id])
+        #expect(sections[4].chats.map(\.id) == [older.id])
     }
 
     @Test func emptySectionsAreOmitted() throws {
@@ -1155,8 +1156,13 @@ struct EngineTests {
         ])
         var received = 0
         let task = Task {
-            for try await _ in engine.generate(request: request) {
-                received += 1
+            do {
+                for try await _ in engine.generate(request: request) {
+                    received += 1
+                }
+            } catch {
+                // CancellationError is expected once the consumer task is cancelled;
+                // AsyncThrowingStream iteration throws on consumer cancellation.
             }
         }
         try await Task.sleep(for: .milliseconds(120))
@@ -1438,15 +1444,24 @@ final class ChatViewModel {
                 if Task.isCancelled { break }
                 streamingText += token
             }
-            let finished = streamingText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !finished.isEmpty {
-                ChatRepository.appendMessage(role: .assistant, content: finished, to: chat, in: modelContext)
-            }
-            streamingText = ""
+            persistAssistantResponse()
+        } catch is CancellationError {
+            // User pressed stop: persist whatever streamed so far (spec §5.4).
+            // AsyncThrowingStream may throw CancellationError on consumer
+            // cancellation instead of finishing normally — handle both.
+            persistAssistantResponse()
         } catch {
             lastError = error.localizedDescription
             streamingText = ""
         }
+    }
+
+    private func persistAssistantResponse() {
+        let finished = streamingText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !finished.isEmpty {
+            ChatRepository.appendMessage(role: .assistant, content: finished, to: chat, in: modelContext)
+        }
+        streamingText = ""
     }
 }
 ```
@@ -1517,7 +1532,9 @@ struct DrawerViewModelTests {
         let container = try TestHelpers.makeContainer()
         let context = container.mainContext
         let old = ChatRepository.createChat(in: context)
-        old.updatedAt = Date().addingTimeInterval(-86_400 * 30)
+        // 120 days back guarantees an earlier-month chat regardless of run date
+        // (30 days could still land in the current month near month boundaries).
+        old.updatedAt = Date().addingTimeInterval(-86_400 * 120)
         let fresh = ChatRepository.createChat(in: context)
         fresh.updatedAt = Date()
 
@@ -2142,7 +2159,12 @@ struct ChatDetailView: View {
     var body: some View {
         Group {
             if let viewModel {
-                transcript(viewModel)
+                ChatTranscriptView(
+                    vm: viewModel,
+                    chat: chat,
+                    showPersona: $showPersona,
+                    showPrivacy: $showPrivacy
+                )
             } else {
                 Color.clear.onAppear {
                     viewModel = ChatViewModel(
@@ -2155,8 +2177,18 @@ struct ChatDetailView: View {
         }
     }
 
-    @ViewBuilder
-    private func transcript(_ vm: ChatViewModel) -> some View {
+}
+
+/// The transcript + composer, in its own view so `vm` can be @Bindable
+/// (required for the `$vm.draft` binding in ComposerBar — a plain function
+/// parameter cannot project bindings).
+struct ChatTranscriptView: View {
+    @Bindable var vm: ChatViewModel
+    let chat: Chat
+    @Binding var showPersona: Bool
+    @Binding var showPrivacy: Bool
+
+    var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 10) {
@@ -2483,7 +2515,7 @@ struct ActivityView: UIViewControllerRepresentable {
 
 - [ ] **Step 2: Add export to `ChatDetailView.swift`**
 
-Add state and a toolbar item inside `transcript(_:)`:
+Add state and a toolbar item inside `ChatTranscriptView` (the view that owns the toolbar and sheets after the Task 11 restructure):
 
 ```swift
     @State private var exportItem: URL?
@@ -2498,7 +2530,7 @@ Add to the `.toolbar` menu (after the Privacy button):
                     }
 ```
 
-Add the helper method to `ChatDetailView`:
+Add the helper method to `ChatTranscriptView`:
 
 ```swift
     private enum ExportFormat { case markdown, json }
@@ -2525,7 +2557,7 @@ Add the helper method to `ChatDetailView`:
     }
 ```
 
-And attach the sheet on the outermost view of `transcript(_:)`:
+And attach the sheet on the outermost view of `ChatTranscriptView.body`:
 
 ```swift
         .sheet(item: $exportItem) { url in
