@@ -11,3 +11,4 @@ build/
 # Vendored binary dependency (Scripts/fetch-llama.sh)
 Vendors/
 .build/
+!Scripts/
