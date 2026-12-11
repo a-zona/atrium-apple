@@ -1,4 +1,3 @@
-import Synchronization
 import Testing
 @testable import Atrium
 
@@ -36,14 +35,9 @@ struct EngineTests {
         let request = ChatRequest(history: [
             ChatTurn(role: .user, content: String(repeating: "word ", count: 60))
         ])
-        // Swift 6 region isolation: a mutable local captured by the Task closure
-        // is not Sendable, so the counter lives in a Mutex.
-        let received = Mutex(0)
         let task = Task {
             do {
-                for try await _ in engine.generate(request: request) {
-                    received.withLock { $0 += 1 }
-                }
+                for try await _ in engine.generate(request: request) {}
             } catch {
                 // CancellationError is expected once the consumer task is cancelled;
                 // AsyncThrowingStream iteration throws on consumer cancellation.
@@ -52,10 +46,15 @@ struct EngineTests {
         try await Task.sleep(for: .milliseconds(120))
         task.cancel()
         await task.value
-        let countAtCancel = received.withLock { $0 }
-        #expect(countAtCancel > 0)
-        #expect(countAtCancel < 60) // stopped early — cancellation propagated
+        // Let the producer observe its cancellation and stop yielding.
+        try await Task.sleep(for: .milliseconds(50))
+        let yieldedAtCancel = engine.yieldedCount.value
+        #expect(yieldedAtCancel > 0)
+        #expect(yieldedAtCancel < 60) // stopped early — cancellation reached the producer
         try await Task.sleep(for: .milliseconds(100))
-        #expect(received.withLock { $0 } == countAtCancel) // stream did not grow after cancel
+        // Asserted against the producer's own yield counter, so this can only
+        // hold if `onTermination` actually cancelled the producer task; a
+        // consumer-side count would prove nothing about that wiring.
+        #expect(engine.yieldedCount.value == yieldedAtCancel)
     }
 }
