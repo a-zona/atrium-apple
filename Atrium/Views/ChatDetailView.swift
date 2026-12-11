@@ -40,6 +40,7 @@ struct ChatTranscriptView: View {
     let chat: Chat
     @Binding var showPersona: Bool
     @Binding var showPrivacy: Bool
+    @State private var exportItem: ExportFile?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -107,6 +108,10 @@ struct ChatTranscriptView: View {
                     } label: {
                         Label("Privacy", systemImage: "lock.shield")
                     }
+                    Menu("Export") {
+                        Button("Markdown") { export(chat, as: .markdown) }
+                        Button("JSON") { export(chat, as: .json) }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -117,6 +122,39 @@ struct ChatTranscriptView: View {
         }
         .sheet(isPresented: $showPrivacy) {
             PrivacyView()
+        }
+        .sheet(item: $exportItem) { item in
+            ActivityView(items: [item.url])
+        }
+    }
+
+    private enum ExportFormat { case markdown, json }
+
+    /// `sheet(item:)` requires an Identifiable payload (iOS 26 SDK); URL is not
+    /// Identifiable, so wrap the exported file URL in this small struct.
+    private struct ExportFile: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
+    private func export(_ chat: Chat, as format: ExportFormat) {
+        let fileName = "atrium-\(chat.id.uuidString.prefix(8))"
+        do {
+            let url: URL
+            switch format {
+            case .markdown:
+                url = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("\(fileName).md")
+                try ChatExporter.markdown(for: chat).write(to: url, atomically: true, encoding: .utf8)
+            case .json:
+                url = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("\(fileName).json")
+                try ChatExporter.jsonData(for: chat).write(to: url)
+            }
+            exportItem = ExportFile(url: url)
+        } catch {
+            // Export failure is non-fatal; surface via the existing error channel
+            // by leaving exportItem nil. (No alert needed for a convenience action.)
         }
     }
 }

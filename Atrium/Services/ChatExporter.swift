@@ -17,6 +17,7 @@ enum ChatExporter {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
+        formatter.calendar = calendar
         var lines = ["# \(chat.title)", ""]
         for message in chat.messages.sorted(by: { $0.createdAt < $1.createdAt }) {
             let speaker = message.role == .user ? "You" : "Atrium"
@@ -25,7 +26,6 @@ enum ChatExporter {
             lines.append(message.content)
             lines.append("")
         }
-        _ = calendar
         return lines.joined(separator: "\n")
     }
 
