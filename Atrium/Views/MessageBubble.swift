@@ -1,0 +1,43 @@
+import SwiftUI
+
+struct MessageBubble: View {
+    let role: MessageRole
+    let content: String
+
+    var body: some View {
+        HStack {
+            if role == .user { Spacer(minLength: 40) }
+            Text(content)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(role == .user ? Color.accentColor : Color(.systemGray5), in: BubbleShape(isUser: role == .user))
+                .foregroundStyle(role == .user ? .white : .primary)
+            if role == .assistant { Spacer(minLength: 40) }
+        }
+    }
+}
+
+/// Rounded bubble with the sender-side corner squared off.
+struct BubbleShape: Shape {
+    let isUser: Bool
+    func path(in rect: CGRect) -> Path {
+        let radius: CGFloat = 14
+        let corner: CGFloat = 3
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + radius, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - (isUser ? corner : radius), y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + (isUser ? corner : radius)),
+                          control: CGPoint(x: rect.maxX - (isUser ? 0 : radius), y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - radius))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX - radius, y: rect.maxY),
+                          control: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + (isUser ? radius : corner), y: rect.maxY))
+        path.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - (isUser ? radius : corner)),
+                          control: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + radius))
+        path.addQuadCurve(to: CGPoint(x: rect.minX + radius, y: rect.minY),
+                          control: CGPoint(x: rect.minX, y: rect.minY))
+        path.closeSubpath()
+        return path
+    }
+}
