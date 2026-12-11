@@ -9,7 +9,7 @@ struct RootView: View {
             ChatListView(selectedChat: $selectedChat, showSearch: $showSearch)
         } detail: {
             if let chat = selectedChat {
-                ChatDetailView(chat: chat)
+                ChatDetailView(chat: chat).id(chat.id)
             } else {
                 EmptyStateView()
             }

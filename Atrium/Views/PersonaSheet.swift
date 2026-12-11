@@ -49,8 +49,9 @@ struct PersonaSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
                         ChatRepository.setSystemPrompt(
-                            prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : prompt,
+                            trimmed.isEmpty ? nil : trimmed,
                             for: chat,
                             in: modelContext
                         )
