@@ -1,0 +1,34 @@
+name: Atrium
+options:
+  bundleIdPrefix: com.atrium
+  deploymentTarget:
+    iOS: "26.0"
+  xcodeVersion: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  Atrium:
+    type: application
+    platform: iOS
+    sources: [Atrium]
+    info:
+      path: Atrium/Info.plist
+      properties:
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSMicrophoneUsageDescription: "Atrium records audio on your device for voice dictation. Audio never leaves your device."
+  AtriumTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AtriumTests]
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: Atrium
