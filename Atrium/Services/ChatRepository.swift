@@ -44,6 +44,12 @@ enum ChatRepository {
         try? context.save()
     }
 
+    static func updateTag(_ tag: Tag, name: String, colorHex: String, in context: ModelContext) {
+        tag.name = name
+        tag.colorHex = colorHex
+        try? context.save()
+    }
+
     static func setTag(_ tag: Tag?, for chat: Chat, in context: ModelContext) {
         chat.tag = tag
         try? context.save()

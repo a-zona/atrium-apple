@@ -120,22 +120,17 @@ struct ChatListView: View {
         .sheet(isPresented: $showTagEditor) {
             TagEditorSheet(existingTag: tagToEdit) { name, colorHex in
                 if let tagToEdit {
-                    tagToEdit.name = name
-                    tagToEdit.colorHex = colorHex
-                    try? modelContext.save()
+                    ChatRepository.updateTag(tagToEdit, name: name, colorHex: colorHex, in: modelContext)
                 } else {
                     vm.createTag(name: name, colorHex: colorHex)
                 }
             }
         }
         .alert("Rename chat", isPresented: $showRenameAlert) {
-            TextField("Title", text: Binding(
-                get: { renamingChat?.title ?? "" },
-                set: { if $0 != renamingChat?.title { renamingChat?.title = $0 } }
-            ))
+            TextField("Title", text: $renameText)
             Button("Save") {
                 if let chat = renamingChat {
-                    ChatRepository.rename(chat, to: chat.title, in: modelContext)
+                    ChatRepository.rename(chat, to: renameText, in: modelContext)
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -143,16 +138,15 @@ struct ChatListView: View {
     }
 
     private func renameChat(_ chat: Chat) {
-        // Simple rename via alert-free approach: reuse the tag editor pattern would be
-        // overkill; present a system alert through a state flag.
+        // Draft the new title in state; the alert's Cancel discards it.
+        renameText = chat.title
         renamingChat = chat
         showRenameAlert = true
     }
 
     @State private var renamingChat: Chat?
+    @State private var renameText = ""
     @State private var showRenameAlert = false
-
-    // Alert is declared on the List via a separate modifier below.
 }
 
 /// Tag filter pill used in the drawer.
