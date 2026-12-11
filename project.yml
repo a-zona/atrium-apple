@@ -23,6 +23,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: "Atrium records audio on your device for voice dictation. Audio never leaves your device."
+    dependencies:
+      - framework: ./Vendors/llama.xcframework
+        embed: true
+        codeSign: true
   AtriumTests:
     type: bundle.unit-test
     platform: iOS
@@ -31,4 +35,6 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
+      - framework: ./Vendors/llama.xcframework
+        embed: false
       - target: Atrium

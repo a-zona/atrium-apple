@@ -7,3 +7,7 @@ Atrium.xcodeproj/
 xcuserdata/
 *.xcresult
 build/
+
+# Vendored binary dependency (Scripts/fetch-llama.sh)
+Vendors/
+.build/
