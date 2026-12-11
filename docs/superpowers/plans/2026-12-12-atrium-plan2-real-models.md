@@ -871,8 +871,7 @@ struct DownloadManagerTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let registry = ModelRegistry(modelsDirectory: dir)
-        // sha256 of "modelbytes":
-        let sha = "3d4f3flipped" // placeholder replaced below by computed value
+        // Compute the sha256 of the exact bytes FakeTransport writes ("modelbytes"):
         let data = Data("modelbytes".utf8)
         let tmp = dir.appendingPathComponent("tmp-input")
         try data.write(to: tmp)
@@ -1801,17 +1800,18 @@ git commit -m "feat: add llama.cpp context bridge, chat templates, and LlamaEngi
 - Modify: `Atrium/Engine/LanguageModelEngine.swift` (AppServices evolution)
 - Create: `Atrium/Services/EngineProvider.swift`
 - Create: `Atrium/Views/ModelPickerSheet.swift`
-- Modify: `Atrium/Views/ChatDetailView.swift` (VM lifecycle keyed on modelID; picker entry point)
+- Modify: `Atrium/Views/ChatDetailView.swift` (engine resolution; picker entry point)
+- Modify: `Atrium/App/RootView.swift` (extend detail identity to `"\(chat.id)-\(chat.modelID ?? "mock")"`)
 - Test: `AtriumTests/EngineProviderTests.swift`
 
 **Interfaces:**
 - Consumes: `LanguageModelEngine` (Plan 1), `MockLanguageModelEngine` (Plan 1), `ModelRegistry` (Task 4), `LlamaEngine` (Task 5), `CatalogEntry` (Task 2)
 - Produces:
   - `Chat.modelID: String?` (default nil) — SwiftData lightweight migration adds the optional attribute automatically
-  - `struct EngineProvider: Sendable { let registry: ModelRegistry; func engine(for chat: Chat) -> any LanguageModelEngine; func installedModels() -> [InstalledModel]; func setDefaultModelID(_ id: String?) ; var defaultModelID: String? }` — resolution order: chat.modelID → defaultModelID → MockLanguageModelEngine fallback; a stored id whose file is missing/unregistered also falls back to mock (and is reported via `unresolvedModelIDs` for UI cleanup — keep simple: log via os.Logger)
+  - `struct EngineProvider: Sendable { let registry: ModelRegistry; func engine(for chat: Chat) -> any LanguageModelEngine; func installedModels() -> [InstalledModel]; func setDefaultModelID(_ id: String?) ; var defaultModelID: String? }` — resolution order: chat.modelID → defaultModelID → MockLanguageModelEngine fallback. Resolution checks REGISTRY MEMBERSHIP ONLY (see Step 1's note): an unregistered id falls back to mock with an os.Logger debug line; a registered model whose file was deleted yields a LlamaEngine that fails loudly at generate time (LlamaEngineError.modelLoadFailed) rather than silently swapping engines mid-conversation
   - `AppServices` evolves: `static let shared` now holds `engineProvider: EngineProvider` (registry at `ModelRegistry.defaultDirectory()`, defaultModelID persisted in `UserDefaults` key `atrium.defaultModelID`); the old `engine` property is REMOVED — `ChatDetailView` updated accordingly
   - `ModelPickerSheet(chatsModelBinding...)` — lists installed models (radio selection bound to `chat.modelID`), a "Mock (no model)" option, and "Manage Models…" (presents `ModelLibraryView` — created in Task 7; in this task the button is present but the navigation target may be a placeholder the Task 7 commit replaces — NO: keep Task 6 self-contained by making the sheet's Manage button set a callback closure `onManageModels: (() -> Void)?` that ChatDetailView wires to nothing yet and Task 7 wires to the library)
-  - `ChatTranscriptView` is recreated when the chat's model changes: `ChatDetailView` renders `ChatTranscriptView(...).id("\(chat.id)-\(chat.modelID ?? "mock")")` and the VM is constructed inside `ChatTranscriptView` (moved from `ChatDetailView.onAppear`), resolving `AppServices.shared.engineProvider.engine(for: chat)` at construction. Draft text is lost on model switch — documented behavior.
+  - Model-switch rebuild (pre-flight ruling 2): VM construction STAYS in `ChatDetailView` (preserving Plan 1's `@Bindable ChatTranscriptView` binding pattern — `$vm.draft` cannot project from an internally-built optional `@State`). The rebuild is achieved by extending the view identity in `RootView`: `ChatDetailView(chat: chat).id("\(chat.id)-\(chat.modelID ?? "mock")")` (replacing Plan 1's `.id(chat.id)`), so a modelID change recreates ChatDetailView, its `@State viewModel` resets, and `onAppear` builds a fresh VM resolving `AppServices.shared.engineProvider.engine(for: chat)`. Draft text is lost on model switch — documented behavior.
 
 - [ ] **Step 1: Write failing tests — `AtriumTests/EngineProviderTests.swift`**
 
@@ -2036,11 +2036,11 @@ struct ModelPickerSheet: View {
 }
 ```
 
-- [ ] **Step 7: Update `Atrium/Views/ChatDetailView.swift`**
+- [ ] **Step 7: Update `Atrium/Views/ChatDetailView.swift` and `Atrium/App/RootView.swift`** (pre-flight ruling 2)
 
-Restructure per the Interfaces block:
-1. Move VM construction from `ChatDetailView` into `ChatTranscriptView` (which gains `let chat: Chat` — it already has it — and builds `ChatViewModel(chat:modelContext:engine: AppServices.shared.engineProvider.engine(for: chat))` in `.onAppear`, same nil-guard pattern as Plan 1).
-2. `ChatDetailView.body` renders `ChatTranscriptView(vm-bearing view).id("\(chat.id)-\(chat.modelID ?? "mock")")` — the `.id` must be applied at the ChatDetailView level to the transcript view so a modelID change recreates it.
+Keep Plan 1's structure — VM construction STAYS in `ChatDetailView` and `ChatTranscriptView` stays `@Bindable` (`$vm.draft` cannot project from an internally-built optional `@State`):
+1. In `ChatDetailView`, the VM's `.onAppear` construction now resolves the engine via `AppServices.shared.engineProvider.engine(for: chat)` instead of `AppServices.shared.engine` (the old property is removed).
+2. In `RootView`, extend the detail-column identity from Plan 1's `.id(chat.id)` to `.id("\(chat.id)-\(chat.modelID ?? "mock")")` so a modelID change recreates `ChatDetailView`, resetting its `@State viewModel` and rebuilding it with the new engine.
 3. Replace the static `Text(AppServices.shared.engine.displayName)` principal-item line with the resolved engine's `displayName` (from `AppServices.shared.engineProvider.engine(for: chat).displayName`), wrapped in a `Button` that presents `ModelPickerSheet(modelID: binding-to-chat.modelID, onManageModels: nil)` — the binding writes through a small helper that saves the context (`try? modelContext.save()`).
 4. Keep Task 7's `onManageModels` wiring out of this task (pass nil; Task 7 replaces nil with the library presentation).
 
@@ -2058,7 +2058,8 @@ Expected: EngineProviderTests pass; full suite green (existing ChatDetailView-de
 
 ```bash
 git add Atrium/Domain/Chat.swift Atrium/Engine/LanguageModelEngine.swift Atrium/Services/EngineProvider.swift \
-        Atrium/Views/ModelPickerSheet.swift Atrium/Views/ChatDetailView.swift AtriumTests/EngineProviderTests.swift
+        Atrium/Views/ModelPickerSheet.swift Atrium/Views/ChatDetailView.swift Atrium/App/RootView.swift \
+        AtriumTests/EngineProviderTests.swift
 git commit -m "feat: add per-chat model selection with EngineProvider and picker sheet"
 ```
 
@@ -2091,15 +2092,21 @@ struct ModelLibraryViewModelTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let registry = ModelRegistry(modelsDirectory: dir)
+        // FakeOKTransport writes Data("modelbytes"); the catalog fixtures must
+        // carry that file's REAL sha256 or checksum verification fails the tests.
+        let payload = dir.appendingPathComponent("payload-input")
+        try Data("modelbytes".utf8).write(to: payload)
+        let payloadSHA = try FileChecksum.sha256(of: payload)
+        try FileManager.default.removeItem(at: payload)
         let catalog = Catalog(version: 1, updatedAt: "2026-12-12T00:00:00+00:00", models: [
             CatalogEntry(id: "small", name: "Small", family: "F", repoID: "a/small", revision: "r1",
                          filename: "s.gguf", sizeBytes: 100_000_000, quantization: "Q4_K_M",
                          contextLength: 4096, estimatedKVBytes: 50_000_000, license: "MIT",
-                         sha256: String(repeating: "a", count: 64)),
+                         sha256: payloadSHA),
             CatalogEntry(id: "huge", name: "Huge", family: "F", repoID: "a/huge", revision: "r2",
                          filename: "h.gguf", sizeBytes: 8_000_000_000, quantization: "Q4_K_M",
                          contextLength: 4096, estimatedKVBytes: 900_000_000, license: "MIT",
-                         sha256: String(repeating: "b", count: 64))
+                         sha256: payloadSHA)
         ])
         let manager = DownloadManager(registry: registry, transport: transport,
                                       fileSpaceProbe: FakePlentySpace())
