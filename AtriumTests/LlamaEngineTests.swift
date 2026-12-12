@@ -30,3 +30,66 @@ struct LlamaEngineTests {
         #expect(!output.isEmpty)
     }
 }
+
+// MARK: - GenerationGate (Task 5 carry-forward: concurrent generate() calls
+// on one cached LlamaContext must complete sequentially, never interleaved)
+
+struct GenerationGateTests {
+    private actor EventLog {
+        private(set) var events: [String] = []
+        func record(_ event: String) { events.append(event) }
+    }
+
+    @Test func concurrentSectionsDoNotInterleave() async throws {
+        let gate = GenerationGate()
+        let log = EventLog()
+        await withThrowingTaskGroup(of: Void.self) { group in
+            for name in ["a", "b", "c"] {
+                group.addTask {
+                    try await gate.run {
+                        await log.record("\(name)-start")
+                        try await Task.sleep(for: .milliseconds(20))
+                        await log.record("\(name)-end")
+                    }
+                }
+            }
+        }
+        let events = await log.events
+        #expect(events.count == 6)
+        // Every "-start" must be immediately followed by its own "-end":
+        // sections run one at a time, with no interleaving between them.
+        for (index, event) in events.enumerated() where event.hasSuffix("-start") {
+            let name = event.dropLast("-start".count)
+            #expect(index + 1 < events.count)
+            #expect(events[index + 1] == "\(name)-end")
+        }
+    }
+
+    @Test func cancelledQueuedCallerBailsWithoutRunning() async throws {
+        let gate = GenerationGate()
+        let log = EventLog()
+        let first = Task {
+            try await gate.run {
+                await log.record("first-start")
+                try await Task.sleep(for: .milliseconds(100))
+                await log.record("first-end")
+            }
+        }
+        // Let the first section acquire the gate, then queue (and cancel) a second.
+        try await Task.sleep(for: .milliseconds(20))
+        let second = Task {
+            try await gate.run {
+                await log.record("second")
+            }
+        }
+        second.cancel()
+        _ = try await first.value
+        // The cancelled waiter is resumed on its turn but must throw
+        // CancellationError without ever running its body.
+        await #expect(throws: CancellationError.self) {
+            try await second.value
+        }
+        let events = await log.events
+        #expect(events == ["first-start", "first-end"])
+    }
+}

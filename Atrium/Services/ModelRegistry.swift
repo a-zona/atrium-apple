@@ -31,7 +31,12 @@ struct ModelRegistry {
     }
 
     private var indexURL: URL { modelsDirectory.appendingPathComponent("registry.json") }
-    private var modelsRoot: URL { modelsDirectory.appendingPathComponent("models", isDirectory: true) }
+
+    /// Root directory for model weight files: `<modelsDirectory>/models`.
+    /// Public so the model library can build download destination URLs.
+    func modelsRootURL() -> URL {
+        modelsDirectory.appendingPathComponent("models", isDirectory: true)
+    }
 
     func list() throws -> [InstalledModel] {
         guard FileManager.default.fileExists(atPath: indexURL.path) else { return [] }

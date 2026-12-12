@@ -1,0 +1,123 @@
+import SwiftUI
+
+/// Model library: installed models + storage, curated catalog with fit badges,
+/// and bring-your-own GGUF (spec §4.1).
+struct ModelLibraryView: View {
+    @State private var viewModel: ModelLibraryViewModel
+    @State private var byoInput = ""
+    @Environment(\.dismiss) private var dismiss
+
+    init(viewModel: ModelLibraryViewModel) {
+        _viewModel = State(initialValue: viewModel)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Installed") {
+                    if viewModel.installed.isEmpty {
+                        Text("No models yet — download one below").foregroundStyle(.secondary)
+                    }
+                    ForEach(viewModel.installed) { model in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(model.displayName)
+                                Text("\(model.sizeBytes / 1_000_000) MB · \(model.source)")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .onDelete { offsets in
+                        for index in offsets { viewModel.delete(viewModel.installed[index]) }
+                    }
+                    if !viewModel.installed.isEmpty {
+                        Text("Total: \(viewModel.totalInstalledBytes / 1_000_000) MB")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("Catalog") {
+                    ForEach(viewModel.catalogEntries) { entry in
+                        catalogRow(entry)
+                    }
+                }
+
+                Section("Bring your own GGUF") {
+                    TextField("huggingface.co/owner/repo/model-Q4_K_M.gguf", text: $byoInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit {
+                            if viewModel.addBYO(urlString: byoInput) { byoInput = "" }
+                        }
+                    Button("Add") {
+                        if viewModel.addBYO(urlString: byoInput) { byoInput = "" }
+                    }
+                    .disabled(byoInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .navigationTitle("Models")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func catalogRow(_ entry: CatalogEntry) -> some View {
+        let installed = viewModel.installed.contains { $0.id == entry.id }
+        let task = viewModel.tasks[entry.id]
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name).font(.body)
+                    Text("\(entry.family) · \(entry.quantization) · \(entry.sizeBytes / 1_000_000) MB · \(entry.license)")
+                        .font(.caption).foregroundStyle(.secondary)
+                    fitBadge(entry)
+                }
+                Spacer()
+                downloadControl(entry: entry, installed: installed, task: task)
+            }
+            if let task, case .downloading(let fraction) = task.state {
+                ProgressView(value: fraction)
+            }
+            if let task, case .failed(let message) = task.state {
+                Text(message).font(.caption).foregroundStyle(.red)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func fitBadge(_ entry: CatalogEntry) -> some View {
+        switch viewModel.fit(for: entry) {
+        case .great:
+            Label("Runs great", systemImage: "checkmark.circle.fill").font(.caption2).foregroundStyle(.green)
+        case .usable:
+            Label("Usable", systemImage: "exclamationmark.circle.fill").font(.caption2).foregroundStyle(.orange)
+        case .notRecommended(let reason):
+            Label(reason, systemImage: "xmark.circle.fill").font(.caption2).foregroundStyle(.red)
+        }
+    }
+
+    @ViewBuilder
+    private func downloadControl(entry: CatalogEntry, installed: Bool, task: DownloadTask?) -> some View {
+        if installed {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+        } else if let task, !isTerminal(task.state) {
+            Button("Cancel") { viewModel.cancelDownload(id: entry.id) }
+                .buttonStyle(.bordered)
+        } else {
+            Button("Download") { viewModel.startDownload(entry) }
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private func isTerminal(_ state: DownloadState) -> Bool {
+        if case .completed = state { return true }
+        if case .failed = state { return true }
+        if case .cancelled = state { return true }
+        return false
+    }
+}

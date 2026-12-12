@@ -10,6 +10,7 @@ struct ChatListView: View {
     @State private var viewModel: DrawerViewModel?
     @State private var showTagEditor = false
     @State private var tagToEdit: Tag?
+    @State private var showModelLibrary = false
 
     var body: some View {
         Group {
@@ -110,12 +111,22 @@ struct ChatListView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
+                    showModelLibrary = true
+                } label: {
+                    Image(systemName: "cube.box")
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button {
                     let chat = ChatRepository.createChat(in: modelContext)
                     selectedChat = chat
                 } label: {
                     Image(systemName: "square.and.pencil")
                 }
             }
+        }
+        .sheet(isPresented: $showModelLibrary) {
+            ModelLibraryView(viewModel: .makeDefault())
         }
         .sheet(isPresented: $showTagEditor) {
             TagEditorSheet(existingTag: tagToEdit) { name, colorHex in

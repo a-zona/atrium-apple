@@ -1,5 +1,51 @@
 import Foundation
 
+/// Mutual-exclusion gate that serializes whole async sections (Task 5
+/// carry-forward). The LlamaContext actor serializes individual method calls
+/// but NOT the completionInit→loop cycle: a second generation's completionInit
+/// would free the sampler chain the first generation is sampling. LlamaEngine
+/// wraps its entire cycle in `run`, so generations sharing the cached context
+/// complete sequentially with non-interleaved output.
+///
+/// Cancellation: a caller cancelled while queued is resumed on its turn and
+/// immediately throws CancellationError without running its body, so it never
+/// touches the shared context. A caller cancelled while inside the body relies
+/// on the body's own cancellation checks (the generate loop checks
+/// Task.isCancelled per token).
+actor GenerationGate {
+    private var running = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Runs `body` exclusively — no other `run` is inside its body at the same
+    /// time. Waiters are admitted FIFO; the gate is released if `body` throws.
+    func run(_ body: @Sendable () async throws -> Void) async throws {
+        await acquire()
+        defer { release() }
+        try Task.checkCancellation()
+        try await body()
+    }
+
+    private func acquire() async {
+        if !running {
+            running = true
+            return
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            waiters.append(continuation)
+        }
+    }
+
+    private func release() {
+        if !waiters.isEmpty {
+            // Hand the gate directly to the next waiter (FIFO): ownership
+            // transfers, so `running` stays true.
+            waiters.removeFirst().resume()
+        } else {
+            running = false
+        }
+    }
+}
+
 /// Lock-serialized single-active-context cache (Swift 6 resolution for the
 /// engine's static state: the brief's `static var` pair moved into a small
 /// class so `LlamaEngine` stays a Sendable value type). `@unchecked Sendable`
@@ -10,6 +56,12 @@ final class ContextCache: @unchecked Sendable {
     private let lock = NSLock()
     private var context: LlamaContext?
     private var path: String?
+
+    /// Serializes whole generation cycles across every engine sharing this
+    /// cache (the cache holds exactly one active context at a time). Acquired
+    /// AFTER the context lookup, so model loads keep going through `lock`
+    /// alone — no new concurrent-load path.
+    let generationGate = GenerationGate()
 
     func context(for engine: LlamaEngine) throws -> LlamaContext {
         lock.lock()
@@ -53,18 +105,28 @@ struct LlamaEngine: LanguageModelEngine {
             let task = Task {
                 do {
                     let context = try Self.contextCache.context(for: self)
-                    await context.clear()
-                    let template = try await context.chatTemplate()
-                    let prompt = try ChatTemplate.apply(
-                        template: template,
-                        systemPrompt: request.systemPrompt,
-                        history: request.history
-                    )
-                    await context.completionInit(text: prompt, temperature: Float(request.temperature))
-                    while !Task.isCancelled {
-                        let piece = await context.completionLoop()
-                        if !piece.isEmpty { continuation.yield(piece) }
-                        if await context.isDone { break }
+                    // The whole clear→template→init→loop cycle runs inside the
+                    // gate so concurrent generations on the shared cached
+                    // context complete sequentially (Task 5 carry-forward).
+                    // If a different model is swapped into the cache while this
+                    // stream generates, it keeps running on the context instance
+                    // it holds a strong reference to (the cache drops its own
+                    // reference; deinit is deferred) — temporary double memory,
+                    // accepted behavior.
+                    try await Self.contextCache.generationGate.run {
+                        await context.clear()
+                        let template = try await context.chatTemplate()
+                        let prompt = try ChatTemplate.apply(
+                            template: template,
+                            systemPrompt: request.systemPrompt,
+                            history: request.history
+                        )
+                        await context.completionInit(text: prompt, temperature: Float(request.temperature))
+                        while !Task.isCancelled {
+                            let piece = await context.completionLoop()
+                            if !piece.isEmpty { continuation.yield(piece) }
+                            if await context.isDone { break }
+                        }
                     }
                     continuation.finish()
                 } catch {

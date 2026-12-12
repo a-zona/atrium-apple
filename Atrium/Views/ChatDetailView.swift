@@ -8,6 +8,7 @@ struct ChatDetailView: View {
     @State private var viewModel: ChatViewModel?
     @State private var showPersona = false
     @State private var showPrivacy = false
+    @State private var showModelLibrary = false
 
     var body: some View {
         Group {
@@ -16,7 +17,8 @@ struct ChatDetailView: View {
                     vm: viewModel,
                     chat: chat,
                     showPersona: $showPersona,
-                    showPrivacy: $showPrivacy
+                    showPrivacy: $showPrivacy,
+                    showModelLibrary: $showModelLibrary
                 )
             } else {
                 Color.clear.onAppear {
@@ -40,6 +42,7 @@ struct ChatTranscriptView: View {
     let chat: Chat
     @Binding var showPersona: Bool
     @Binding var showPrivacy: Bool
+    @Binding var showModelLibrary: Bool
     @Environment(\.modelContext) private var modelContext
     @State private var exportItem: ExportFile?
     @State private var showModelPicker = false
@@ -145,8 +148,12 @@ struct ChatTranscriptView: View {
             ActivityView(items: [item.url])
         }
         .sheet(isPresented: $showModelPicker) {
-            // onManageModels stays nil until Task 7 wires the model library.
-            ModelPickerSheet(modelID: modelIDBinding, onManageModels: nil)
+            ModelPickerSheet(modelID: modelIDBinding) {
+                showModelLibrary = true
+            }
+        }
+        .sheet(isPresented: $showModelLibrary) {
+            ModelLibraryView(viewModel: ModelLibraryViewModel.makeDefault())
         }
     }
 
