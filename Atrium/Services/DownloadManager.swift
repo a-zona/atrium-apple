@@ -102,7 +102,14 @@ struct URLSessionDownloadTransport: DownloadTransacting {
     func run(source: URL, destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         let resumeKey = destination.path
         let delegate = DownloadDelegate(destination: destination, progress: progress)
-        let session = URLSession(configuration: .ephemeral,
+        // Spec §3.1 layer 3: model downloads are Wi-Fi-only (hard gate in v1;
+        // no user-facing Wi-Fi/cellular setting). Gated at the session level so
+        // the resumeData path — which takes no URLRequest — is covered too.
+        // Pause-UI and across-termination resume (background sessions) are
+        // recorded Plan 3 deferrals.
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.allowsCellularAccess = false
+        let session = URLSession(configuration: configuration,
                                  delegate: delegate,
                                  delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
@@ -113,6 +120,7 @@ struct URLSessionDownloadTransport: DownloadTransacting {
         } else {
             var request = URLRequest(url: source)
             request.setValue("Atrium/2.0", forHTTPHeaderField: "User-Agent")
+            request.allowsCellularAccess = false
             task = session.downloadTask(with: request)
         }
 
