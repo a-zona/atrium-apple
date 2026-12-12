@@ -559,7 +559,9 @@ git add Scripts/refresh-catalog.py Atrium/Resources/Catalog.json Atrium/Services
 git commit -m "feat: add verified GGUF catalog manifest, HF URL construction, and BYO parser"
 ```
 
----### Task 3: Device Profile + Fit Grader
+---
+
+### Task 3: Device Profile + Fit Grader
 
 **Files:**
 - Create: `Atrium/Services/DeviceProfile.swift`
@@ -1793,7 +1795,9 @@ git add Atrium/Engine/LlamaContext.swift Atrium/Engine/ChatTemplate.swift Atrium
 git commit -m "feat: add llama.cpp context bridge, chat templates, and LlamaEngine"
 ```
 
----### Task 6: Engine Wiring + Per-Chat Model Selection
+---
+
+### Task 6: Engine Wiring + Per-Chat Model Selection
 
 **Files:**
 - Modify: `Atrium/Domain/Chat.swift` (add `modelID: String?`)
