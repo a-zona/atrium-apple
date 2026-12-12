@@ -6,6 +6,10 @@ struct ChatListView: View {
     @Environment(\.modelContext) private var modelContext
     @Binding var selectedChat: Chat?
     @Binding var showSearch: Bool
+    /// Drawer tag filter, owned by RootView so search can respect it
+    /// (spec §5.3). Synced into `DrawerViewModel.selectedTagID`, which
+    /// remains the filter predicate's backing store.
+    @Binding var selectedTagID: UUID?
 
     @State private var viewModel: DrawerViewModel?
     @State private var showTagEditor = false
@@ -22,8 +26,13 @@ struct ChatListView: View {
         }
         .task {
             if viewModel == nil {
-                viewModel = DrawerViewModel(modelContext: modelContext)
+                let vm = DrawerViewModel(modelContext: modelContext)
+                vm.selectedTagID = selectedTagID
+                viewModel = vm
             }
+        }
+        .onChange(of: selectedTagID) { _, newValue in
+            viewModel?.selectedTagID = newValue
         }
     }
 
@@ -49,16 +58,16 @@ struct ChatListView: View {
             Section {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        TagPill(label: "All", isSelected: vm.selectedTagID == nil) {
-                            vm.selectedTagID = nil
+                        TagPill(label: "All", isSelected: selectedTagID == nil) {
+                            selectedTagID = nil
                         }
                         ForEach(vm.allTags()) { tag in
                             TagPill(
                                 label: tag.name,
                                 colorHex: tag.colorHex,
-                                isSelected: vm.selectedTagID == tag.id
+                                isSelected: selectedTagID == tag.id
                             ) {
-                                vm.selectedTagID = vm.selectedTagID == tag.id ? nil : tag.id
+                                selectedTagID = selectedTagID == tag.id ? nil : tag.id
                             }
                             .contextMenu {
                                 Button("Edit…") { tagToEdit = tag; showTagEditor = true }

@@ -1,6 +1,9 @@
 import Foundation
 import SwiftData
 import Observation
+import os
+
+private let logger = Logger(subsystem: "com.atrium.Atrium", category: "Drawer")
 
 /// Backs the chat-list drawer (spec §5.2): tag filtering, time sections, tag creation.
 @MainActor
@@ -37,7 +40,9 @@ final class DrawerViewModel {
     func createTag(name: String, colorHex: String) -> Tag {
         let tag = Tag(name: name, colorHex: colorHex)
         modelContext.insert(tag)
-        try? modelContext.save()
+        do { try modelContext.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
         return tag
     }
 }

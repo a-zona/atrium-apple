@@ -45,6 +45,18 @@ final class ChatViewModel {
         generationTask?.cancel()
     }
 
+    /// Re-runs generation from persisted history without appending a new user
+    /// message (spec §5.4 retry). Clears lastError first.
+    func retryLast() async {
+        guard !isGenerating else { return }
+        lastError = nil
+        streamingText = ""
+        isGenerating = true
+        let task = Task { await runGeneration() }
+        generationTask = task
+        await task.value
+    }
+
     private func runGeneration() async {
         defer {
             isGenerating = false

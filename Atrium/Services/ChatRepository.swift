@@ -1,5 +1,8 @@
 import Foundation
 import SwiftData
+import os
+
+private let logger = Logger(subsystem: "com.atrium.Atrium", category: "Repository")
 
 /// Single entry point for all chat-domain mutations (spec §5). Views and view
 /// models never mutate SwiftData objects directly.
@@ -13,7 +16,9 @@ enum ChatRepository {
         let chat = Chat(systemPrompt: systemPrompt)
         chat.tag = tag
         context.insert(chat)
-        try? context.save()
+        do { try context.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
         return chat
     }
 
@@ -34,39 +39,53 @@ enum ChatRepository {
         }
         chat.updatedAt = .now
         context.insert(message)
-        try? context.save()
+        do { try context.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
         return message
     }
 
     static func rename(_ chat: Chat, to title: String, in context: ModelContext) {
         chat.title = title
         chat.updatedAt = .now
-        try? context.save()
+        do { try context.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
     }
 
     static func updateTag(_ tag: Tag, name: String, colorHex: String, in context: ModelContext) {
         tag.name = name
         tag.colorHex = colorHex
-        try? context.save()
+        do { try context.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
     }
 
     static func setTag(_ tag: Tag?, for chat: Chat, in context: ModelContext) {
         chat.tag = tag
-        try? context.save()
+        do { try context.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
     }
 
     static func togglePin(_ chat: Chat, in context: ModelContext) {
         chat.isPinned.toggle()
-        try? context.save()
+        do { try context.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
     }
 
     static func setSystemPrompt(_ prompt: String?, for chat: Chat, in context: ModelContext) {
         chat.systemPrompt = prompt
-        try? context.save()
+        do { try context.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
     }
 
     static func delete(_ chat: Chat, in context: ModelContext) {
         context.delete(chat)
-        try? context.save()
+        do { try context.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
     }
 }

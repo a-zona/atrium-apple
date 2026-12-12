@@ -1,5 +1,8 @@
 import SwiftUI
 import SwiftData
+import os
+
+private let logger = Logger(subsystem: "com.atrium.Atrium", category: "ChatDetail")
 
 /// The chat transcript + composer (spec §5.4).
 struct ChatDetailView: View {
@@ -54,7 +57,12 @@ struct ChatTranscriptView: View {
     private var modelIDBinding: Binding<String?> {
         Binding(
             get: { chat.modelID },
-            set: { chat.modelID = $0; try? modelContext.save() }
+            set: { newValue in
+                chat.modelID = newValue
+                do { try modelContext.save() } catch {
+                    logger.error("save failed: \(error, privacy: .public)")
+                }
+            }
         )
     }
 
@@ -84,10 +92,16 @@ struct ChatTranscriptView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 if let error = vm.lastError {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                        .padding(.horizontal)
+                    HStack(spacing: 8) {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                        if !vm.isGenerating {
+                            Button("Retry") { Task { await vm.retryLast() } }
+                                .font(.caption)
+                        }
+                    }
+                    .padding(.horizontal)
                 }
                 ComposerBar(
                     draft: $vm.draft,

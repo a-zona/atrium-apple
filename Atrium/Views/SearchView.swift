@@ -4,6 +4,8 @@ import SwiftData
 /// Full-screen cross-chat search (spec §5.3). Tapping a result opens that chat.
 struct SearchView: View {
     @Binding var selectedChat: Chat?
+    /// Active drawer tag filter (spec §5.3); nil searches across all chats.
+    let tag: Tag?
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
@@ -49,7 +51,7 @@ struct SearchView: View {
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always))
             .onChange(of: query) { _, newValue in
-                results = SearchService(modelContext: modelContext).search(query: newValue, tag: nil)
+                results = SearchService(modelContext: modelContext).search(query: newValue, tag: tag)
             }
         }
     }

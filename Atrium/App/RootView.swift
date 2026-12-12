@@ -1,12 +1,16 @@
 import SwiftUI
+import SwiftData
 
 struct RootView: View {
     @State private var selectedChat: Chat?
     @State private var showSearch = false
+    /// Drawer tag filter, owned here so search can respect it (spec §5.3).
+    @State private var selectedTagID: UUID?
+    @Environment(\.modelContext) private var modelContext
 
     var body: some View {
         NavigationSplitView {
-            ChatListView(selectedChat: $selectedChat, showSearch: $showSearch)
+            ChatListView(selectedChat: $selectedChat, showSearch: $showSearch, selectedTagID: $selectedTagID)
         } detail: {
             if let chat = selectedChat {
                 // Identity includes modelID: switching models recreates
@@ -18,7 +22,16 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $showSearch) {
-            SearchView(selectedChat: $selectedChat)
+            SearchView(selectedChat: $selectedChat, tag: resolvedSelectedTag)
         }
+    }
+
+    /// Resolves the drawer's active tag filter to a `Tag` for `SearchView`.
+    private var resolvedSelectedTag: Tag? {
+        guard let selectedTagID else { return nil }
+        // Capture in a local: #Predicate cannot resolve the optional binding.
+        let tagID = selectedTagID
+        let descriptor = FetchDescriptor<Tag>(predicate: #Predicate<Tag> { $0.id == tagID })
+        return (try? modelContext.fetch(descriptor))?.first
     }
 }
