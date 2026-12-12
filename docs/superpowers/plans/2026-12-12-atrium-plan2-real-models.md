@@ -2691,7 +2691,7 @@ git commit -m "docs: mark Plan 2 carry-forward items resolved; refresh remaining
 
 **Spec coverage (Plan 2 scope):**
 - §3.1 layers 3–4: catalog + download manager (Tasks 2, 4), inference layer (Task 5) ✅
-- §4.1 curated catalog, pinned revisions, BYO, checksums, resumable downloads, Wi-Fi-only (background sessions noted as a Plan 2.x refinement — ephemeral + resumeData covers the v1 requirement), disk pre-check ✅
+- §4.1 curated catalog, pinned revisions, BYO, checksums, disk pre-check ✅ — download behavior, stated truthfully: resume is in-memory (ResumeStore) with exactly one automatic retry (v1); Wi-Fi-only ships as a hard gate (`allowsCellularAccess = false` on the download session configuration and the initial-download URLRequest) added in the final-fix pass — the original implementation never set it; pause-UI and across-termination resume (background download sessions) are Plan 3 deferrals (listed in the followups doc §3)
 - §4.2 device-capability grading (Task 3), picker sorts by fit (Task 7) ✅
 - §4.3 registry, per-chat model + global default, mid-chat switching via VM recreation (documented draft-loss) ✅
 - §4.4 licensing metadata in manifest, displayed in library ✅
