@@ -27,6 +27,9 @@ targets:
       - framework: ./Vendors/llama.xcframework
         embed: true
         codeSign: true
+      - framework: ./Vendors/whisper.xcframework
+        embed: true
+        codeSign: true
   AtriumTests:
     type: bundle.unit-test
     platform: iOS
@@ -36,5 +39,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - framework: ./Vendors/llama.xcframework
+        embed: false
+      - framework: ./Vendors/whisper.xcframework
         embed: false
       - target: Atrium
