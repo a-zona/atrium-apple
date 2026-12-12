@@ -95,7 +95,9 @@ struct ModelRegistry {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(models).write(to: indexURL)
+        // Atomic write: a crash mid-write must not corrupt the sole index of
+        // multi-GB model files.
+        try encoder.encode(models).write(to: indexURL, options: .atomic)
     }
 
     enum RegistryError: Error { case notFound(String) }

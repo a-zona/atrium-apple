@@ -86,10 +86,13 @@ struct DownloadManagerTests {
                                       fileSpaceProbe: FakeSpace(available: 10_000_000))
         let task = DownloadTask(id: "d2")
         let badSHA = String(repeating: "0", count: 64)
+        let desc = descriptor(dir: dir, id: "d2", sha: badSHA)
         await #expect(throws: DownloadError.self) {
-            _ = try await manager.start(descriptor(dir: dir, id: "d2", sha: badSHA), task: task)
+            _ = try await manager.start(desc, task: task)
         }
         #expect(try registry.list().isEmpty)
+        // The mismatched file must be deleted, not just unregistered.
+        #expect(!FileManager.default.fileExists(atPath: desc.destinationURL.path))
         if case .failed = task.state {} else { #expect(Bool(false), "task must be failed") }
     }
 
