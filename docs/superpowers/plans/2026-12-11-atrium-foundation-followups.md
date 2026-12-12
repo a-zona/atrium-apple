@@ -18,17 +18,17 @@ Run the app in Xcode (iPhone + iPad simulators or device) and check:
 6. iPhone: drawer collapse/expand, back navigation
 7. Streaming auto-scroll with a long transcript (SwiftUI `scrollTo` can no-op on not-yet-laid-out lazy rows; if observed, switch to `.task(id:)` or async scroll)
 
-## 2. Known Plan 1 gaps (ruled, deferred)
+## 2. Resolved in Plan 2
 
-- **Search ignores the active tag filter** (spec §5.3 "Respects active tag filter"). `SearchService.search(query:tag:)` supports and tests it; `SearchView` hardcodes `tag: nil` (plan-mandated). Wire in Plan 2 by lifting `selectedTagID` from `DrawerViewModel` to `RootView`.
-- **No retry affordance on the error banner** (spec §5.4 "show retry"). Unreachable in Plan 1 (mock never fails); Plan 2 owns retry + "try a smaller model" guidance (spec §3.3).
-- **Generation continues after chat switch** (iPhone): reply persists to the right chat, but no way to stop it. Plan 2 design decision: cancel-on-disappear vs complete-in-background — matters when real engines stream for minutes.
+- **Search ignores the active tag filter** (spec §5.3) — ✓ resolved in Task 8: `RootView` lifts `selectedTagID` from `DrawerViewModel` and `SearchView` wires it into `SearchService.search(query:tag:)`.
+- **No retry affordance on the error banner** (spec §5.4) — ✓ resolved in Task 8: retry affordance on the error banner (covered by `ChatViewModelRetryTests`).
+- **Save-error hardening** — ✓ resolved in Task 8: `ChatRepository` logs save/fetch errors instead of silent `try?`.
+- **Per-chat model reference + tokenizer-aware `ChatRequest`** (spec §4.3) — ✓ resolved in Task 6: per-chat model selection with `EngineProvider` and picker sheet.
 
-## 3. Plan 2 hardening commitments
+## 3. Remaining for Plan 3 / later
 
-- **Save-error hardening**: `try?` swallows saves/fetches across `ChatRepository`, view models, and the view layer. Ruled acceptable for single-user Plan 1; Plan 2's storage screen is the natural home for a centralized save helper that logs/surfaces errors (disk-full becomes realistic with multi-GB model downloads).
+- **Generation continues after chat switch** (iPhone): reply persists to the right chat, but no way to stop it. Design decision deferred: cancel-on-disappear vs complete-in-background — matters when real engines stream for minutes.
 - **Markdown export escaping**: `#`, `**`, `-` in message content can corrupt export structure.
-- **Per-chat model reference + tokenizer-aware `ChatRequest`** (spec §4.3) — SwiftData schema supports the addition cleanly.
 - **`#index`/predicate search** if Swift-side filtering ever gets slow (documented in `SearchService`; fine at personal scale).
 - Optional polish: `textSelection(.enabled)` on message bubbles; non-empty guard on rename Save; `ChatRepository.createTag` (DrawerViewModel.createTag bypasses the repository contract); post-dismissal cleanup of temp export files; fix the export-failure comment (failure is silent, not "surfaced via error channel"); trailing-newline sweep in 9 early files.
 
