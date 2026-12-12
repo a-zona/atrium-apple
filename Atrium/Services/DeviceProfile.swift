@@ -35,6 +35,8 @@ enum DeviceProfileProvider {
         guard sysctlbyname("hw.machine", &bytes, &size, nil, 0) == 0 else {
             return "unknown"
         }
-        return String(cString: bytes)
+        let end = bytes.firstIndex(of: 0) ?? bytes.endIndex
+        let utf8Bytes = bytes[..<end].map(UInt8.init(bitPattern:))
+        return String(decoding: utf8Bytes, as: UTF8.self)
     }
 }
