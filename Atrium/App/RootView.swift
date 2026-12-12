@@ -9,7 +9,10 @@ struct RootView: View {
             ChatListView(selectedChat: $selectedChat, showSearch: $showSearch)
         } detail: {
             if let chat = selectedChat {
-                ChatDetailView(chat: chat).id(chat.id)
+                // Identity includes modelID: switching models recreates
+                // ChatDetailView, resetting its @State viewModel so the
+                // engine resolved at construction matches the new choice.
+                ChatDetailView(chat: chat).id("\(chat.id)-\(chat.modelID ?? "mock")")
             } else {
                 EmptyStateView()
             }

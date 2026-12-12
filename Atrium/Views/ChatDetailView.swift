@@ -23,7 +23,7 @@ struct ChatDetailView: View {
                     viewModel = ChatViewModel(
                         chat: chat,
                         modelContext: modelContext,
-                        engine: AppServices.shared.engine
+                        engine: AppServices.shared.engineProvider.engine(for: chat)
                     )
                 }
             }
@@ -40,7 +40,20 @@ struct ChatTranscriptView: View {
     let chat: Chat
     @Binding var showPersona: Bool
     @Binding var showPrivacy: Bool
+    @Environment(\.modelContext) private var modelContext
     @State private var exportItem: ExportFile?
+    @State private var showModelPicker = false
+
+    /// Writes chat.modelID through the context (picker selection), saving
+    /// immediately. Upstream, RootView keys ChatDetailView on
+    /// "\(chat.id)-\(chat.modelID ?? "mock")", so this rebuilds the view
+    /// model with the new engine (composer draft is lost — documented).
+    private var modelIDBinding: Binding<String?> {
+        Binding(
+            get: { chat.modelID },
+            set: { chat.modelID = $0; try? modelContext.save() }
+        )
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -91,9 +104,14 @@ struct ChatTranscriptView: View {
                         }
                         Text(chat.title).font(.headline).lineLimit(1)
                     }
-                    Text(AppServices.shared.engine.displayName)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    Button {
+                        showModelPicker = true
+                    } label: {
+                        Text(AppServices.shared.engineProvider.engine(for: chat).displayName)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -125,6 +143,10 @@ struct ChatTranscriptView: View {
         }
         .sheet(item: $exportItem) { item in
             ActivityView(items: [item.url])
+        }
+        .sheet(isPresented: $showModelPicker) {
+            // onManageModels stays nil until Task 7 wires the model library.
+            ModelPickerSheet(modelID: modelIDBinding, onManageModels: nil)
         }
     }
 

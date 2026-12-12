@@ -7,8 +7,11 @@ protocol LanguageModelEngine: Sendable {
     func generate(request: ChatRequest) -> AsyncThrowingStream<String, any Error>
 }
 
-/// App-wide service locator. Plan 2 replaces the mock engine here.
+/// App-wide service locator. Plan 2: engine resolution is per-chat via
+/// EngineProvider; the mock remains the no-model fallback.
 struct AppServices {
-    var engine: any LanguageModelEngine
-    static let shared = AppServices(engine: MockLanguageModelEngine())
+    var engineProvider: EngineProvider
+    static let shared = AppServices(
+        engineProvider: EngineProvider(registry: ModelRegistry(modelsDirectory: ModelRegistry.defaultDirectory))
+    )
 }

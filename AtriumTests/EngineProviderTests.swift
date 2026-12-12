@@ -1,0 +1,82 @@
+import Testing
+import Foundation
+import SwiftData
+@testable import Atrium
+
+@MainActor
+struct EngineProviderTests {
+    // Returns the container (not just its mainContext) so callers keep it
+    // alive for the duration of the test — a released container crashes
+    // SwiftData on insert/save.
+    private func makeContainer() throws -> ModelContainer {
+        try ModelContainer(
+            for: Chat.self, Message.self, Tag.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+    }
+
+    private func registryWith(id: String, dir: URL) throws -> ModelRegistry {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let registry = ModelRegistry(modelsDirectory: dir)
+        try registry.register(InstalledModel(
+            id: id, displayName: "Test \(id)", repoID: "a/b", revision: "r",
+            filename: "m.gguf", sizeBytes: 100, localPath: "models/\(id)/m.gguf",
+            installedAt: .now, source: "catalog", catalogID: id, contextLength: 4096))
+        return registry
+    }
+
+    @Test func nilModelIDFallsBackToMock() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let provider = EngineProvider(registry: ModelRegistry(modelsDirectory: dir))
+        let container = try makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        #expect(provider.engine(for: chat) is MockLanguageModelEngine)
+    }
+
+    @Test func installedModelResolvesToLlamaEngine() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let registry = try registryWith(id: "m1", dir: dir)
+        let provider = EngineProvider(registry: registry)
+        let container = try makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        chat.modelID = "m1"
+        let engine = provider.engine(for: chat)
+        #expect(engine is LlamaEngine)
+        #expect(engine.displayName == "Test m1")
+    }
+
+    /// Resolution checks REGISTRY MEMBERSHIP ONLY (Step 1 note): an id that is
+    /// not registered falls back to mock; a registered id whose file was
+    /// deleted yields a LlamaEngine that fails loudly at generate time.
+    @Test func unregisteredIDFallsBackToMock() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let registry = try registryWith(id: "ghost", dir: dir) // registered, but not referenced below
+        let provider = EngineProvider(registry: registry)
+        let container = try makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        chat.modelID = "not-in-registry"
+        #expect(provider.engine(for: chat) is MockLanguageModelEngine)
+    }
+
+    @Test func defaultModelIDUsedWhenChatHasNone() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let registry = try registryWith(id: "def", dir: dir)
+        let provider = EngineProvider(registry: registry)
+        provider.setDefaultModelID("def")
+        let container = try makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        #expect(provider.engine(for: chat) is LlamaEngine)
+        // Chat-level choice wins over default
+        let other = ChatRepository.createChat(in: context)
+        other.modelID = nil
+        #expect(provider.engine(for: other) is LlamaEngine) // falls to default
+    }
+}

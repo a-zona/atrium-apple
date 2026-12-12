@@ -7,6 +7,8 @@ final class Chat {
     var title: String
     var isPinned: Bool
     var systemPrompt: String?
+    /// InstalledModel id (ModelRegistry) this chat uses; nil → app default → mock.
+    var modelID: String?
     var createdAt: Date
     var updatedAt: Date
     var tag: Tag?
@@ -18,6 +20,7 @@ final class Chat {
         self.title = title
         self.isPinned = false
         self.systemPrompt = systemPrompt
+        self.modelID = nil
         self.createdAt = .now
         self.updatedAt = .now
     }
