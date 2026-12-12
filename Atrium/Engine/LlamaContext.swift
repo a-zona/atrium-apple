@@ -1,0 +1,208 @@
+import Foundation
+import llama
+
+enum LlamaEngineError: Error, LocalizedError {
+    case modelLoadFailed(String)
+    case contextInitFailed
+    case chatTemplateFailed
+    case generationFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .modelLoadFailed(let path): return "Could not load model at \(path)"
+        case .contextInitFailed: return "Could not initialize the llama context"
+        case .chatTemplateFailed: return "Could not apply the model's chat template"
+        case .generationFailed(let reason): return "Generation failed: \(reason)"
+        }
+    }
+}
+
+/// Actor-wrapped llama.cpp context, adapted from llama.cpp's official
+/// examples/llama.swiftui bridge (tag b13171), with these deliberate changes:
+/// - per-generation sampler chain (temperature is a completionInit parameter)
+/// - no benchmarking/printing code
+/// - backend lifetime owned by LlamaBackend (never freed here)
+/// - completionInit takes an already-templated prompt
+actor LlamaContext {
+    // The C handles are non-Sendable, so they cannot be read from the
+    // nonisolated deinit unless marked `nonisolated(unsafe)`. Sound here:
+    // deinit runs only when the actor has no other references, and every
+    // mutation happens under actor isolation.
+    nonisolated(unsafe) private let model: OpaquePointer
+    nonisolated(unsafe) private let context: OpaquePointer
+    nonisolated(unsafe) private let vocab: OpaquePointer
+    nonisolated(unsafe) private let batch: OpaquePointer
+    nonisolated(unsafe) private var sampling: UnsafeMutablePointer<llama_sampler>?
+    private var tokensList: [llama_token] = []
+    private var temporaryInvalidCChars: [CChar] = []
+
+    private(set) var isDone = false
+    var nLen: Int32
+    private var nCur: Int32 = 0
+
+    init(modelURL: URL, maxTokens: Int32, nCtx: Int32) throws {
+        self.nLen = maxTokens
+        LlamaBackend.ensureInitialized()
+
+        var modelParams = llama_model_default_params()
+        #if targetEnvironment(simulator)
+        modelParams.n_gpu_layers = 0   // CPU on simulator; Metal on device
+        #else
+        modelParams.n_gpu_layers = 999 // full Metal offload on device
+        #endif
+
+        guard let model = llama_model_load_from_file(modelURL.path, modelParams) else {
+            throw LlamaEngineError.modelLoadFailed(modelURL.path)
+        }
+        self.model = model
+
+        let nThreads = max(1, min(8, ProcessInfo.processInfo.processorCount - 2))
+        var ctxParams = llama_context_default_params()
+        ctxParams.n_ctx = UInt32(nCtx)
+        ctxParams.n_threads = Int32(nThreads)
+        ctxParams.n_threads_batch = Int32(nThreads)
+
+        guard let context = llama_init_from_model(model, ctxParams) else {
+            llama_model_free(model)
+            throw LlamaEngineError.contextInitFailed
+        }
+        self.context = context
+        guard let vocab = llama_model_get_vocab(model),
+              let batch = llama_batch_ext_init(context) else {
+            llama_free(context)
+            llama_model_free(model)
+            throw LlamaEngineError.contextInitFailed
+        }
+        self.vocab = vocab
+        self.batch = batch
+    }
+
+    deinit {
+        if let sampling { llama_sampler_free(sampling) }
+        llama_batch_ext_free(batch)
+        llama_model_free(model)
+        llama_free(context)
+    }
+
+    func chatTemplate() throws -> String {
+        guard let cTemplate = llama_model_chat_template(model, nil) else {
+            throw LlamaEngineError.chatTemplateFailed
+        }
+        return decode(cString: cTemplate)
+    }
+
+    func completionInit(text: String, temperature: Float) {
+        LlamaBackend.ensureInitialized()
+        if let sampling { llama_sampler_free(sampling) }
+        let sparams = llama_sampler_chain_default_params()
+        let chain = llama_sampler_chain_init(sparams)
+        llama_sampler_chain_add(chain, llama_sampler_init_temp(temperature))
+        llama_sampler_chain_add(chain, llama_sampler_init_dist(1234))
+        sampling = chain
+
+        isDone = false
+        nCur = 0
+        tokensList = tokenize(text: text, addBOS: true)
+        temporaryInvalidCChars = []
+
+        llama_batch_ext_clear(batch)
+        for (i, token) in tokensList.enumerated() {
+            _ = addBatch(token: token, pos: Int32(i), logits: i == tokensList.count - 1)
+        }
+        if llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0 {
+            // Prompt processing failed — surface as done-with-empty rather than crash;
+            // the engine checks isDone and yields nothing.
+            isDone = true
+        }
+        nCur = Int32(tokensList.count)
+    }
+
+    /// Returns the next decoded text piece; "" once generation is done.
+    func completionLoop() -> String {
+        guard let sampling, !isDone else { return "" }
+        let token = llama_sampler_sample(sampling, context, -1)
+        if llama_vocab_is_eog(vocab, token) || nCur >= nLen {
+            isDone = true
+            let tail = String(decoding: temporaryInvalidCChars.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            temporaryInvalidCChars.removeAll()
+            return tail
+        }
+        let piece = tokenToPiece(token: token)
+        temporaryInvalidCChars.append(contentsOf: piece)
+        if let string = String(validating: temporaryInvalidCChars, as: UTF8.self) {
+            temporaryInvalidCChars.removeAll()
+            // Feed the next token
+            llama_batch_ext_clear(batch)
+            _ = addBatch(token: token, pos: nCur, logits: true)
+            nCur += 1
+            if llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0 {
+                isDone = true
+                return ""
+            }
+            return string
+        }
+        // Partial UTF-8: wait for more bytes. If the accumulation can no longer
+        // resolve to a valid sequence (UTF-8 sequences are at most 4 bytes),
+        // drop it rather than grow without bound.
+        if temporaryInvalidCChars.count > 8 {
+            temporaryInvalidCChars.removeAll()
+        }
+        llama_batch_ext_clear(batch)
+        _ = addBatch(token: token, pos: nCur, logits: true)
+        nCur += 1
+        if llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0 {
+            isDone = true
+            return ""
+        }
+        return ""
+    }
+
+    func clear() {
+        tokensList.removeAll()
+        temporaryInvalidCChars.removeAll()
+        isDone = false
+        nCur = 0
+        llama_memory_clear(llama_get_memory(context), true)
+    }
+
+    // MARK: - Private helpers (adapted in behavior from the example)
+
+    private func addBatch(token: llama_token, pos: llama_pos, logits: Bool) -> Int32 {
+        let idx = llama_batch_ext_add_token(batch, 0, token)
+        if idx < 0 { return idx }
+        var mutablePos = pos
+        llama_batch_ext_set_pos(batch, idx, &mutablePos)
+        llama_batch_ext_set_output_logits(batch, idx, logits)
+        return idx
+    }
+
+    private func tokenize(text: String, addBOS: Bool) -> [llama_token] {
+        let utf8Count = text.utf8.count
+        let capacity = utf8Count + (addBOS ? 1 : 0) + 1
+        let tokens = UnsafeMutablePointer<llama_token>.allocate(capacity: capacity)
+        defer { tokens.deallocate() }
+        let count = llama_tokenize(vocab, text, Int32(utf8Count), tokens, Int32(capacity), addBOS, false)
+        guard count > 0 else { return [] }
+        return UnsafeBufferPointer(start: tokens, count: Int(count)).map { $0 }
+    }
+
+    /// - Note: The result does not contain a null terminator.
+    private func tokenToPiece(token: llama_token) -> [CChar] {
+        var buffer = [CChar](repeating: 0, count: 16)
+        var length = llama_token_to_piece(vocab, token, &buffer, Int32(buffer.count), 0, false)
+        if length < 0 {
+            buffer = [CChar](repeating: 0, count: Int(-length) + 1)
+            length = llama_token_to_piece(vocab, token, &buffer, Int32(buffer.count), 0, false)
+        }
+        guard length > 0 else { return [] }
+        return Array(buffer.prefix(Int(length)))
+    }
+
+    /// Decodes a NUL-terminated C string without `String(cString:)`, per the
+    /// project's byte-buffer-to-String standard.
+    private func decode(cString pointer: UnsafePointer<CChar>) -> String {
+        let length = strlen(pointer)
+        let bytes = UnsafeBufferPointer(start: pointer, count: length).map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+}
