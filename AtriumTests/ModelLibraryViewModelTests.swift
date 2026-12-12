@@ -46,9 +46,11 @@ struct ModelLibraryViewModelTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let entry = vm.catalog.models[0]
         vm.startDownload(entry)
-        // Drive the async manager to completion
+        // Drive the async manager to completion. Wait for BOTH task completion
+        // and the follow-up refresh() that repopulates `installed` — the poll
+        // can otherwise exit between the two, flaking totalInstalledBytes.
         for _ in 0..<200 {
-            if vm.tasks[entry.id]?.state == .completed { break }
+            if vm.tasks[entry.id]?.state == .completed && !vm.installed.isEmpty { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(vm.tasks[entry.id]?.state == .completed)
