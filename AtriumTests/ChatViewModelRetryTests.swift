@@ -39,7 +39,9 @@ struct ChatViewModelRetryTests {
         await vm.retryLast()
         #expect(vm.lastError == nil)
         #expect(chat.messages.count == 2) // user + assistant
-        #expect(chat.messages[1].role == .assistant)
+        // Assert order via vm.messages (sorted by createdAt): raw relationship
+        // arrays carry no guaranteed ordering.
+        #expect(vm.messages[1].role == .assistant)
     }
 }
 
