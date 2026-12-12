@@ -5,7 +5,7 @@ import Foundation
 struct HuggingFaceClientTests {
     @Test func downloadURLIsPinnedAndDownloadFlagged() throws {
         let entry = CatalogEntry(
-            id: "x", name: "X", family: "F",
+            id: "x", name: "X", family: "F", kind: .languageModel,
             repoID: "some/repo-GGUF", revision: "abc123def456",
             filename: "Model-Q4_K_M.gguf", sizeBytes: 1, quantization: "Q4_K_M",
             contextLength: 2048, estimatedKVBytes: 1, license: "MIT",

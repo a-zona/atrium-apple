@@ -1,9 +1,15 @@
 import Foundation
 
+enum CatalogModelKind: String, Codable, Sendable, Equatable {
+    case languageModel = "languageModel"
+    case speechToText  = "speechToText"
+}
+
 struct CatalogEntry: Codable, Identifiable, Sendable, Equatable {
     let id: String
     let name: String
     let family: String
+    let kind: CatalogModelKind
     let repoID: String
     let revision: String
     let filename: String
@@ -32,6 +38,10 @@ enum CatalogStore {
 
     static func entry(id: String, in catalog: Catalog) -> CatalogEntry? {
         catalog.models.first { $0.id == id }
+    }
+
+    static func entries(ofKind kind: CatalogModelKind, in catalog: Catalog) -> [CatalogEntry] {
+        catalog.models.filter { $0.kind == kind }
     }
 
     enum CatalogError: Error { case missingManifest }

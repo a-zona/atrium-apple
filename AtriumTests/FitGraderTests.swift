@@ -4,7 +4,8 @@ import Foundation
 
 struct FitGraderTests {
     private func entry(sizeBytes: Int64, kv: Int64 = 100_000_000) -> CatalogEntry {
-        CatalogEntry(id: "t", name: "T", family: "F", repoID: "a/b", revision: "r",
+        CatalogEntry(id: "t", name: "T", family: "F", kind: .languageModel,
+                     repoID: "a/b", revision: "r",
                      filename: "f.gguf", sizeBytes: sizeBytes, quantization: "Q4_K_M",
                      contextLength: 4096, estimatedKVBytes: kv, license: "MIT",
                      sha256: String(repeating: "a", count: 64))

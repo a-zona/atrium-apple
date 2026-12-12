@@ -15,11 +15,13 @@ struct ModelLibraryViewModelTests {
         let payloadSHA = try FileChecksum.sha256(of: payload)
         try FileManager.default.removeItem(at: payload)
         let catalog = Catalog(version: 1, updatedAt: "2026-12-12T00:00:00+00:00", models: [
-            CatalogEntry(id: "small", name: "Small", family: "F", repoID: "a/small", revision: "r1",
+            CatalogEntry(id: "small", name: "Small", family: "F", kind: .languageModel,
+                         repoID: "a/small", revision: "r1",
                          filename: "s.gguf", sizeBytes: 100_000_000, quantization: "Q4_K_M",
                          contextLength: 4096, estimatedKVBytes: 50_000_000, license: "MIT",
                          sha256: payloadSHA),
-            CatalogEntry(id: "huge", name: "Huge", family: "F", repoID: "a/huge", revision: "r2",
+            CatalogEntry(id: "huge", name: "Huge", family: "F", kind: .languageModel,
+                         repoID: "a/huge", revision: "r2",
                          filename: "h.gguf", sizeBytes: 8_000_000_000, quantization: "Q4_K_M",
                          contextLength: 4096, estimatedKVBytes: 900_000_000, license: "MIT",
                          sha256: payloadSHA)
