@@ -9,20 +9,25 @@ struct RootView: View {
     @Environment(\.modelContext) private var modelContext
 
     var body: some View {
-        NavigationSplitView {
-            ChatListView(selectedChat: $selectedChat, showSearch: $showSearch, selectedTagID: $selectedTagID)
-        } detail: {
-            if let chat = selectedChat {
-                // Identity includes modelID: switching models recreates
-                // ChatDetailView, resetting its @State viewModel so the
-                // engine resolved at construction matches the new choice.
-                ChatDetailView(chat: chat).id("\(chat.id)-\(chat.modelID ?? "mock")")
-            } else {
-                EmptyStateView()
+        ZStack(alignment: .top) {
+            NavigationSplitView {
+                ChatListView(selectedChat: $selectedChat, showSearch: $showSearch, selectedTagID: $selectedTagID)
+            } detail: {
+                if let chat = selectedChat {
+                    // Identity includes modelID: switching models recreates
+                    // ChatDetailView, resetting its @State viewModel so the
+                    // engine resolved at construction matches the new choice.
+                    ChatDetailView(chat: chat).id("\(chat.id)-\(chat.modelID ?? "mock")")
+                } else {
+                    EmptyStateView()
+                }
             }
-        }
-        .sheet(isPresented: $showSearch) {
-            SearchView(selectedChat: $selectedChat, tag: resolvedSelectedTag)
+            .sheet(isPresented: $showSearch) {
+                SearchView(selectedChat: $selectedChat, tag: resolvedSelectedTag)
+            }
+
+            // Floating RAM badge overlay (Task 6): top-right, above all content.
+            FloatingBadgeView()
         }
     }
 
