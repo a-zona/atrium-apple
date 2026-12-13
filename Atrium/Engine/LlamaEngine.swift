@@ -48,9 +48,13 @@ actor GenerationGate {
 
 /// Tracks whether the current generation cycle yielded any text piece. A
 /// class (not a captured `var`): Swift 6 rejects mutating a captured var
-/// inside the gate's @Sendable closure. No lock needed — the generation gate
-/// serializes cycles, and the flag is read only after the cycle's `run`
-/// returns (happens-before via the actor).
+/// inside the gate's @Sendable closure. Sound without a lock via TASK
+/// CONFINEMENT: the closure body and the post-loop read both execute on the
+/// generating task (awaits preserve task identity), and each `generate` call
+/// creates a fresh flag. Do NOT extend this reasoning to state that is not
+/// task-confined the same way — e.g. LlamaContext.promptProcessFailed is
+/// actor state that another cycle's completionInit resets, so its read must
+/// happen INSIDE the gate's critical section (see generate below).
 private final class YieldFlag: @unchecked Sendable {
     var yieldedAny = false
 }
@@ -140,18 +144,24 @@ struct LlamaEngine: LanguageModelEngine {
                             }
                             if await context.isDone { break }
                         }
-                    }
-                    // Normal-completion path only: a throwing gate body (or a
-                    // throw inside it) already propagates via catch →
-                    // finish(throwing:). If prompt processing failed and nothing
-                    // was yielded, the stream would otherwise finish "successfully"
-                    // with zero tokens — the user's message would get a silent
-                    // empty reply. Throw instead so ChatViewModel surfaces the
-                    // error banner + Retry.
-                    if await context.promptProcessFailed, !yielded.yieldedAny {
-                        throw LlamaEngineError.generationFailed(
-                            "prompt processing failed — the model could not consume the conversation"
-                        )
+                        // Normal-completion path only: a throw inside the gate
+                        // body (or before it) already propagates via catch →
+                        // finish(throwing:). If prompt processing failed and
+                        // nothing was yielded, the stream would otherwise finish
+                        // "successfully" with zero tokens — the user's message
+                        // would get a silent empty reply. Throw instead so
+                        // ChatViewModel surfaces the error banner + Retry.
+                        // The flag read MUST stay inside the gate's critical
+                        // section: a later cycle's completionInit resets
+                        // promptProcessFailed, and reading it after `run`
+                        // returns (post-release) could observe that reset and
+                        // finish the stream empty — the exact silent-empty
+                        // failure this check exists to prevent.
+                        if await context.promptProcessFailed, !yielded.yieldedAny {
+                            throw LlamaEngineError.generationFailed(
+                                "prompt processing failed — the model could not consume the conversation"
+                            )
+                        }
                     }
                     continuation.finish()
                 } catch {
