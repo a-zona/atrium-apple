@@ -165,6 +165,24 @@ struct HuggingFaceSearchClientTests {
     @Test func sortRawValuesMatchHFAPISorting() {
         #expect(HuggingFaceSearchSort.lastModified.rawValue == "lastModified")
         #expect(HuggingFaceSearchSort.downloads.rawValue == "downloads")
-        #expect(HuggingFaceSearchSort.created.rawValue == "created")
+        // `created` is rejected by the live HF API (HTTP 400); `createdAt` is the
+        // parameter the API actually accepts.
+        #expect(HuggingFaceSearchSort.created.rawValue == "createdAt")
+    }
+
+    @Test func searchErrorsHaveLocalizedDescriptions() {
+        let errors: [HuggingFaceSearchClient.SearchError] = [
+            .invalidURL,
+            .networkError(URLError(.notConnectedToInternet)),
+            .networkError(URLError(.timedOut)),
+            .parsingError(URLError(.badServerResponse)),
+            .noResults
+        ]
+        for error in errors {
+            let description = error.localizedDescription
+            #expect(!description.isEmpty)
+            // The generic bridged message must never leak to the UI.
+            #expect(!description.contains("The operation couldn't be completed"))
+        }
     }
 }

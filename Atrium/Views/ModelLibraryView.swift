@@ -5,6 +5,10 @@ import SwiftUI
 struct ModelLibraryView: View {
     @State private var viewModel: ModelLibraryViewModel
     @State private var byoInput = ""
+    // True only once a search for the *current* query has completed. Prevents
+    // "No results found" flashing during the debounce window (or any gap)
+    // before a search starts.
+    @State private var hasSearchedCurrentQuery = false
     @Environment(\.dismiss) private var dismiss
 
     init(viewModel: ModelLibraryViewModel) {
@@ -21,12 +25,16 @@ struct ModelLibraryView: View {
                         TextField("Search HuggingFace...", text: $viewModel.searchQuery)
                             .textFieldStyle(.roundedBorder)
                             .onSubmit {
-                                Task { await viewModel.search() }
+                                Task {
+                                    await viewModel.search()
+                                    hasSearchedCurrentQuery = true
+                                }
                             }
 
                         if !viewModel.searchQuery.isEmpty {
                             Button {
                                 viewModel.clearSearch()
+                                hasSearchedCurrentQuery = false
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .foregroundStyle(.secondary)
@@ -35,10 +43,12 @@ struct ModelLibraryView: View {
                         }
                     }
                     .onChange(of: viewModel.searchQuery) { _, newValue in
+                        hasSearchedCurrentQuery = false
                         Task {
                             try? await Task.sleep(nanoseconds: 500_000_000)  // 500ms debounce
                             if viewModel.searchQuery == newValue {
                                 await viewModel.search()
+                                hasSearchedCurrentQuery = true
                             }
                         }
                     }
@@ -53,7 +63,10 @@ struct ModelLibraryView: View {
                         }
                         .pickerStyle(.menu)
                         .onChange(of: viewModel.searchSort) { _, _ in
-                            Task { await viewModel.search() }
+                            Task {
+                                await viewModel.search()
+                                hasSearchedCurrentQuery = true
+                            }
                         }
                     }
                 }
@@ -77,7 +90,7 @@ struct ModelLibraryView: View {
                             searchResultRow(result)
                         }
                     }
-                } else if !viewModel.searchQuery.isEmpty {
+                } else if !viewModel.searchQuery.isEmpty && hasSearchedCurrentQuery {
                     Section("Search Results") {
                         Text("No results found")
                             .foregroundStyle(.secondary)

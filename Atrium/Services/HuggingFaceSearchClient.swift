@@ -19,18 +19,45 @@ struct HuggingFaceSearchResult: Identifiable, Sendable {
 enum HuggingFaceSearchSort: String, Sendable {
     case lastModified = "lastModified"
     case downloads = "downloads"
-    case created = "created"
+    // The live HF API rejects `sort=created` (HTTP 400); the accepted
+    // parameter is `createdAt`. Verified against https://huggingface.co/api/models.
+    case created = "createdAt"
 }
 
 /// Queries the public (unauthenticated) HuggingFace model search API with
 /// partial matching and sorting. URLSession is injectable so tests can run
 /// without network access (see HuggingFaceSearchClientTests).
 struct HuggingFaceSearchClient: Sendable {
-    enum SearchError: Error {
+    enum SearchError: Error, LocalizedError {
         case invalidURL
         case networkError(Error)
         case parsingError(Error)
         case noResults
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidURL:
+                return "The search request could not be built. Please try again."
+            case .networkError(let error):
+                if let urlError = error as? URLError {
+                    switch urlError.code {
+                    case .notConnectedToInternet, .networkConnectionLost:
+                        return "No internet connection. Check your network and try again."
+                    case .timedOut:
+                        return "The search timed out. Please try again."
+                    case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+                        return "Could not reach HuggingFace. Please try again."
+                    default:
+                        return "The search request failed. Please try again."
+                    }
+                }
+                return "The search request failed. Please try again."
+            case .parsingError:
+                return "The search results could not be read. Please try again."
+            case .noResults:
+                return "No models matched your search."
+            }
+        }
     }
 
     private let session: URLSession
