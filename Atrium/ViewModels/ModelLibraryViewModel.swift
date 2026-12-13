@@ -24,13 +24,39 @@ final class ModelLibraryViewModel {
     /// malformed download URL). Cleared on acceptance and on new input.
     private(set) var byoError: String?
 
+    // MARK: HuggingFace search (UX search feature, Task 2)
+
+    /// Search client for the HF `/api/models` endpoint. Injectable so tests
+    /// run without network (global plan constraint); defaults to the real
+    /// client in production wiring.
+    private let searchClient: HuggingFaceSearchClient
+
+    // The task brief specified `private(set)` for the search state, but the
+    // search UI (Task 3) binds searchQuery to a TextField and the view model's
+    // own tests seed searchQuery/searchResults — `private(set)` blocks both
+    // from other files even under `@testable import`. search()/clearSearch()
+    // remain the mutating entry points; isSearching/searchError stay
+    // write-private as brief.
+    /// Raw query text as typed. `search()` reads it on demand — debouncing is
+    /// a UI concern (brief: Task 2 design).
+    var searchQuery: String = ""
+    /// In-memory results of the last successful search; never persisted.
+    var searchResults: [HuggingFaceSearchResult] = []
+    /// Sort applied to searches; the search UI's sort control writes this.
+    var searchSort: HuggingFaceSearchSort = .downloads
+    private(set) var isSearching: Bool = false
+    /// User-facing failure message for the last search; nil on success.
+    private(set) var searchError: String?
+
     init(catalog: Catalog, registry: ModelRegistry, downloadManager: DownloadManager, profile: DeviceProfile,
-         sttProvider: STTEngineProvider = STTEngineProvider(registry: ModelRegistry(modelsDirectory: ModelRegistry.defaultDirectory))) {
+         sttProvider: STTEngineProvider = STTEngineProvider(registry: ModelRegistry(modelsDirectory: ModelRegistry.defaultDirectory)),
+         searchClient: HuggingFaceSearchClient = HuggingFaceSearchClient()) {
         self.catalog = catalog
         self.registry = registry
         self.downloadManager = downloadManager
         self.profile = profile
         self.sttProvider = sttProvider
+        self.searchClient = searchClient
         refresh()
     }
 
@@ -189,6 +215,37 @@ final class ModelLibraryViewModel {
     /// (the view's TextField change handler).
     func clearBYOError() { byoError = nil }
 
+    /// Runs a search against the HF models API for the current `searchQuery`
+    /// (brief: Task 2). On-demand only — no debounce here, that's a UI
+    /// concern. An empty/whitespace query clears results without a request.
+    func search() async {
+        guard !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty else {
+            searchResults = []
+            searchError = nil
+            return
+        }
+
+        isSearching = true
+        searchError = nil
+
+        do {
+            searchResults = try await searchClient.search(query: searchQuery, sort: searchSort)
+        } catch {
+            searchResults = []
+            searchError = error.localizedDescription
+        }
+
+        isSearching = false
+    }
+
+    /// Resets search state; the library view calls this when it goes away
+    /// (brief: "clear search when leaving model library").
+    func clearSearch() {
+        searchQuery = ""
+        searchResults = []
+        searchError = nil
+    }
+
     private func isTerminal(_ state: DownloadState) -> Bool {
         if case .completed = state { return true }
         if case .failed = state { return true }
@@ -201,7 +258,9 @@ extension ModelLibraryViewModel {
     /// Default wiring for the library sheet: the bundled catalog, the app's
     /// real models directory, and the current device profile. Catalog.json
     /// ships with the app target, so a missing manifest is a packaging bug.
-    static func makeDefault() -> ModelLibraryViewModel {
+    /// `searchClient` defaults to the live HF client; tests inject a
+    /// mock-session client (see ModelLibrarySearchTests).
+    static func makeDefault(searchClient: HuggingFaceSearchClient = HuggingFaceSearchClient()) -> ModelLibraryViewModel {
         let registry = ModelRegistry(modelsDirectory: ModelRegistry.defaultDirectory)
         return ModelLibraryViewModel(
             catalog: try! CatalogStore.loadBundled(),
@@ -209,7 +268,8 @@ extension ModelLibraryViewModel {
             downloadManager: DownloadManager(registry: registry,
                                              transport: URLSessionDownloadTransport()),
             profile: DeviceProfileProvider.current(),
-            sttProvider: STTEngineProvider(registry: registry)
+            sttProvider: STTEngineProvider(registry: registry),
+            searchClient: searchClient
         )
     }
 }
