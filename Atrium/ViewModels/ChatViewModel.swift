@@ -69,7 +69,10 @@ final class ChatViewModel {
         do {
             for try await token in engine.generate(request: request) {
                 if Task.isCancelled { break }
-                streamingText += token
+                let cleaned = filterSpecialTokens(from: token)
+                if !cleaned.isEmpty {
+                    streamingText += cleaned
+                }
             }
             persistAssistantResponse()
         } catch is CancellationError {
@@ -81,6 +84,23 @@ final class ChatViewModel {
             lastError = error.localizedDescription
             streamingText = ""
         }
+    }
+
+    /// Strips common special/control tokens that models leak into generated
+    /// text (training artifacts such as `<|im_end|>`, `</s>`, `<|eot_id|>`).
+    /// Applied per streamed token so they never surface in the UI.
+    private func filterSpecialTokens(from text: String) -> String {
+        let specialTokens = [
+            "<|im_end|>", "<|im_start|>", "<|eot_id|>", "<|eot_code|>",
+            "</s>", "<s>", "<|endoftext|>", "<|end_of_text|>",
+            "[INST]", "[/INST]", "<<SYS>>", "<</SYS>>"
+        ]
+
+        var filtered = text
+        for token in specialTokens {
+            filtered = filtered.replacingOccurrences(of: token, with: "")
+        }
+        return filtered
     }
 
     private func persistAssistantResponse() {

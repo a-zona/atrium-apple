@@ -89,4 +89,30 @@ struct ChatViewModelTests {
         #expect(vm.lastError != nil)
         #expect(vm.isGenerating == false)
     }
+
+    @Test func specialTokensAreFilteredFromOutput() async throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        var engine = MockLanguageModelEngine(tokenDelayNanoseconds: 0)
+        // Embed control tokens the way a model would leak them into its reply.
+        engine.response = "Hello<|im_end|> world</s>"
+        let vm = ChatViewModel(chat: chat, modelContext: context, engine: engine)
+
+        vm.draft = "Test"
+        await vm.send()
+
+        let messages = vm.messages
+        #expect(messages.count == 2)
+        let assistant = messages[1]
+        #expect(assistant.role == .assistant)
+        // Control tokens are training artifacts and must not reach the UI.
+        #expect(!assistant.content.contains("<|im_end|>"))
+        #expect(!assistant.content.contains("</s>"))
+        // Ordinary words survive filtering.
+        #expect(assistant.content.contains("Hello"))
+        #expect(assistant.content.contains("world"))
+        // Full filtered reply (the mock echoes the prompt, then the response).
+        #expect(assistant.content == "You said: Test. — Hello world")
+    }
 }
