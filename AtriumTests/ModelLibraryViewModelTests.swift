@@ -24,6 +24,14 @@ struct ModelLibraryViewModelTests {
                          repoID: "a/huge", revision: "r2",
                          filename: "h.gguf", sizeBytes: 8_000_000_000, quantization: "Q4_K_M",
                          contextLength: 4096, estimatedKVBytes: 900_000_000, license: "MIT",
+                         sha256: payloadSHA),
+            // STT fixture (final review I-1): must surface in sttEntries only,
+            // never in the LLM catalogEntries. Values mirror the real
+            // whisper-base catalog entry's shape.
+            CatalogEntry(id: "whisper-base", name: "Whisper Base (multilingual)", family: "Whisper",
+                         kind: .speechToText, repoID: "ggerganov/whisper.cpp", revision: "r1",
+                         filename: "ggml-base.bin", sizeBytes: 147_951_465, quantization: "fp16",
+                         contextLength: 0, estimatedKVBytes: 0, license: "MIT",
                          sha256: payloadSHA)
         ])
         let manager = DownloadManager(registry: registry, transport: transport,
@@ -41,6 +49,19 @@ struct ModelLibraryViewModelTests {
         // great (small) must precede notRecommended (huge)
         let ids = vm.catalogEntries.map(\.id)
         #expect(ids == ["small", "huge"])
+    }
+
+    // Final review I-1: the LLM catalog section must not render STT entries
+    // (FitGrader would grade whisper models against chat RAM and contradict
+    // the "STT models are ungraded by design" intent). Separate @Test so the
+    // sort test above keeps its single concern; the shared makeVM fixture now
+    // carries one whisper entry.
+    @Test func catalogEntriesExcludesSTTModels() throws {
+        let (vm, _, dir) = try makeVM()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let llmIDs = vm.catalogEntries.map(\.id)
+        #expect(llmIDs == ["small", "huge"]) // LLM fixtures present, STT absent
+        #expect(vm.sttEntries.map(\.id) == ["whisper-base"]) // STT surfaces in its own section
     }
 
     @Test func downloadLifecycleUpdatesTasksAndRegistry() async throws {

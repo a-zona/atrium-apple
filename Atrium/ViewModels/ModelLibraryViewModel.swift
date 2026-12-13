@@ -42,14 +42,18 @@ final class ModelLibraryViewModel {
         installed.reduce(0) { $0 + $1.sizeBytes }
     }
 
-    /// Catalog sorted: fit (great → usable → notRecommended), then size ascending.
+    /// LLM catalog entries only, sorted: fit (great → usable → notRecommended),
+    /// then size ascending. STT entries render in their own "Speech-to-Text"
+    /// section and are never fit-graded — filtering here keeps whisper rows out
+    /// of the LLM catalog, where FitGrader would hand them green "Runs great"
+    /// badges against chat RAM (final review I-1).
     var catalogEntries: [CatalogEntry] {
         func rank(_ fit: DeviceFit) -> Int {
             switch fit { case .great: 0; case .usable: 1; case .notRecommended: 2 }
         }
         // Explicit `return`: a getter containing a nested declaration does
         // not get Swift's single-expression implicit return (brief deviation).
-        return catalog.models.sorted { a, b in
+        return catalog.models.filter { $0.kind == .languageModel }.sorted { a, b in
             let ra = rank(fit(for: a)), rb = rank(fit(for: b))
             if ra != rb { return ra < rb }
             return a.sizeBytes < b.sizeBytes
