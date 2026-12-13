@@ -84,6 +84,25 @@ struct ModelLibraryView: View {
                     }
                 }
 
+                // Device info (Task 5): static hardware snapshot above the
+                // installed models. Refreshed once at view-model init.
+                if let info = viewModel.deviceInfo {
+                    Section("Device Info") {
+                        LabeledContent("CPU") {
+                            Text(info.cpuType)
+                        }
+                        LabeledContent("Cores") {
+                            Text(String(info.coreCount))
+                        }
+                        LabeledContent("RAM") {
+                            Text("\(info.ramTotal / 1_000_000_000) GB")
+                        }
+                        LabeledContent("Disk Free") {
+                            Text("\(info.diskFree / 1_000_000_000) GB / \(info.diskTotal / 1_000_000_000) GB")
+                        }
+                    }
+                }
+
                 Section("Installed") {
                     if viewModel.installed.isEmpty {
                         Text("No models yet — download one below").foregroundStyle(.secondary)

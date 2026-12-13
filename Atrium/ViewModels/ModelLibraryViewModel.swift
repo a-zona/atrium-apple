@@ -24,6 +24,15 @@ final class ModelLibraryViewModel {
     /// malformed download URL). Cleared on acceptance and on new input.
     private(set) var byoError: String?
 
+    // MARK: Device info (UX monitor feature, Task 5)
+
+    private let deviceInfoService = DeviceInfoService()
+    private(set) var deviceInfo: DeviceInfo?
+
+    func refreshDeviceInfo() {
+        deviceInfo = deviceInfoService.getDeviceInfo()
+    }
+
     // MARK: HuggingFace search (UX search feature, Task 2)
 
     /// Search client for the HF `/api/models` endpoint. Injectable so tests
@@ -58,6 +67,7 @@ final class ModelLibraryViewModel {
         self.sttProvider = sttProvider
         self.searchClient = searchClient
         refresh()
+        refreshDeviceInfo()
     }
 
     func refresh() {
