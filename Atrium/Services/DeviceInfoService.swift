@@ -37,15 +37,43 @@ struct DeviceInfoService: Sendable {
     private func getCpuType() -> String {
         // `machdep.cpu.brand_string` is primarily a macOS sysctl and is commonly
         // unavailable on physical iOS devices, so fall back to `hw.machine`
-        // (e.g. "iPhone17,1", "arm64") which is present on both. This keeps the
-        // value informative rather than degrading to "Unknown" on device.
+        // (e.g. "iPhone17,2") which is present on both, and map it to the
+        // marketing chip name (e.g. "A18 Bionic") for display.
         if let brand = sysctlString("machdep.cpu.brand_string") {
             return brand
         }
         if let machine = sysctlString("hw.machine") {
-            return machine
+            return chipName(for: machine)
         }
         return "Unknown"
+    }
+
+    /// Maps a hardware identifier (the `hw.machine` sysctl value, e.g.
+    /// "iPhone17,2") to its marketing chip name (e.g. "A18 Bionic"). Unknown
+    /// identifiers fall back to the identifier itself so the value stays
+    /// informative on future hardware.
+    func chipName(for identifier: String) -> String {
+        let mapping: [String: String] = [
+            // iPhone
+            "iPhone17,2": "A18 Bionic",
+            "iPhone17,1": "A18 Bionic",
+            "iPhone16,1": "A17 Pro",
+            "iPhone16,2": "A17 Pro",
+            "iPhone15,3": "A16 Bionic",
+            "iPhone15,4": "A16 Bionic",
+            "iPhone14,3": "A15 Bionic",
+            "iPhone14,4": "A15 Bionic",
+            // iPad
+            "iPad15,4": "Apple M3",
+            "iPad15,3": "Apple M3",
+            "iPad14,3": "Apple M2",
+            "iPad14,4": "Apple M2",
+            // Mac (unlikely on iOS but include for completeness)
+            "Mac15,1": "Apple M3",
+            "Mac14,2": "Apple M2 Pro",
+        ]
+
+        return mapping[identifier] ?? identifier
     }
 
     /// Reads a string-valued sysctl. Returns nil when the key is unavailable or

@@ -29,4 +29,16 @@ struct DeviceInfoServiceTests {
         #expect(info.diskFree < Self.plausibleByteLimit)
         #expect(info.diskTotal < Self.plausibleByteLimit)
     }
+
+    @Test func hardwareIdentifierMapsToChipName() {
+        let service = DeviceInfoService()
+
+        // Test known mappings
+        #expect(service.chipName(for: "iPhone17,2") == "A18 Bionic")
+        #expect(service.chipName(for: "iPad15,4") == "Apple M3")
+        #expect(service.chipName(for: "iPhone15,3") == "A16 Bionic")
+
+        // Unknown identifiers should fall back to the identifier itself
+        #expect(service.chipName(for: "iPhone99,99") == "iPhone99,99")
+    }
 }
