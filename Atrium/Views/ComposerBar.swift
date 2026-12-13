@@ -117,9 +117,11 @@ struct DictationLevelBars: View {
     private func consume() async {
         guard let levels else { return }
         for await level in levels {
-            // RMS is normalized 0...1; boost so ordinary speech moves the bars,
-            // then clamp to the 0.15...1.0 visual range.
-            scale = min(1.0, max(0.15, CGFloat(level.rms) * 4))
+            // RMS arrives normalized 0...1 and ALREADY carries the capturer's
+            // ×4 UI gain (AVAudioCapturer.swift, "modest gain for UI
+            // visibility") — no second boost here (review fix round 1,
+            // Finding 3); just clamp to the 0.15...1.0 visual range.
+            scale = min(1.0, max(0.15, CGFloat(level.rms)))
         }
     }
 }

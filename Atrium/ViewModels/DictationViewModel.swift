@@ -89,6 +89,12 @@ final class DictationViewModel {
     /// needs no explicit dismiss step.
     func dismissFailure() { failure = nil }
 
+    /// Whether a kept-audio retry buffer exists (spec §6.3). The UI conditions
+    /// its transcription-failure copy on this: capture-start failures surface
+    /// as `.transcriptionFailed` with NO buffer, so "your recording is kept"
+    /// would be false on that path.
+    var canRetry: Bool { retryBuffer != nil }
+
     // MARK: Internals
 
     private func beginRecording() async {

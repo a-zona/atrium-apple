@@ -9,11 +9,23 @@ private let logger = Logger(subsystem: "com.atrium.Atrium", category: "ChatDetai
 /// error — machine-ish text like `transcriptionFailed(code: -1)`) to
 /// human-facing alert copy. The raw payload is logged at the failure site,
 /// never rendered.
-private func friendlyFailureCopy(_ raw: String) -> String {
+///
+/// The matched substring ties to `WhisperError.couldNotInitializeContext`
+/// (WhisperBridge/SpeechToTextEngine.swift, public enum with derived
+/// `String(describing:)` → `couldNotInitializeContext(path: "...")`, thrown
+/// from WhisperEngine.swift at context-init failure). If the bridge case is
+/// ever renamed, this match silently degrades to the generic copy below —
+/// update it alongside the rename.
+private func friendlyFailureCopy(_ raw: String, recordingKept: Bool) -> String {
     if raw.contains("couldNotInitializeContext") {
         return "The dictation model file could not be read. It may be corrupted — re-download it in the model library, or type manually for now."
     }
-    return "Transcription failed — your recording is kept. Retry or type manually."
+    if recordingKept {
+        return "Transcription failed — your recording is kept. Retry or type manually."
+    }
+    // No retry buffer: e.g. the capture never started. Don't claim audio is
+    // kept when none exists (review fix round 1, Finding 2).
+    return "Dictation failed — type your message manually."
 }
 
 /// The chat transcript + composer (spec §5.4).
@@ -46,10 +58,12 @@ struct ChatDetailView: View {
                     )
                     viewModel = vm
                     // Rebuilt with the chat view (RootView identity includes
-                    // the model id) — nothing persists across rebuilds, so a
+                    // the model id) — nothing persists across rebuilds. A
                     // recording in flight when the model switches is discarded
-                    // (and, as with the draft, unsent text is lost — the same
-                    // documented behavior as model switching above).
+                    // via the .onDisappear cancel below: the VM is retained by
+                    // its own session task (strong self for the loop's
+                    // duration), so teardown must cancel it explicitly —
+                    // otherwise the mic stays hot with no visible UI.
                     dictation = DictationViewModel(
                         provider: AppServices.shared.sttProvider,
                         onTranscript: { text in
@@ -58,6 +72,15 @@ struct ChatDetailView: View {
                     )
                 }
             }
+        }
+        .onDisappear {
+            // Cancel any recording in flight when this chat view is destroyed
+            // or pushed away. cancel() returns state to idle synchronously and
+            // stops the capturer in a detached task. NOTE: onDisappear also
+            // fires on navigation pushes (the chat detail stays in the stack) —
+            // acceptable by design: the dictation UI is gone with the view, and
+            // push-to-talk is transient (spec §6.2).
+            if let dictation, dictation.state == .recording { dictation.cancel() }
         }
     }
 
@@ -235,7 +258,15 @@ struct ChatTranscriptView: View {
             Text("Voice dictation needs a speech-to-text model (~150 MB, downloaded once over Wi-Fi).")
         }
         .alert("Transcription Failed", isPresented: .constant(isTranscriptionFailed)) {
-            Button("Retry") { Task { await dictation.retry() } }
+            Button("Retry") {
+                // Dismiss FIRST: with a `.constant` presentation binding the
+                // alert cannot self-dismiss on tap, and retry() no-ops when no
+                // buffer was kept (capture-start failures) — without this the
+                // button is dead and the alert lingers. A re-failure
+                // re-surfaces the alert naturally.
+                dictation.dismissFailure()
+                Task { await dictation.retry() }
+            }
             Button("Dismiss", role: .cancel) { dictation.dismissFailure() }
         } message: {
             Text(transcriptionFailureCopy)
@@ -250,7 +281,7 @@ struct ChatTranscriptView: View {
 
     private var transcriptionFailureCopy: String {
         if case .transcriptionFailed(let raw) = dictation.failure {
-            return friendlyFailureCopy(raw)
+            return friendlyFailureCopy(raw, recordingKept: dictation.canRetry)
         }
         return ""
     }
