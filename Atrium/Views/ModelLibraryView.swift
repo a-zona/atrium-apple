@@ -14,6 +14,76 @@ struct ModelLibraryView: View {
     var body: some View {
         NavigationStack {
             List {
+                // HuggingFace search (Task 3): search bar, sort picker, and
+                // results live above the installed models and curated catalog.
+                Section {
+                    HStack {
+                        TextField("Search HuggingFace...", text: $viewModel.searchQuery)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit {
+                                Task { await viewModel.search() }
+                            }
+
+                        if !viewModel.searchQuery.isEmpty {
+                            Button {
+                                viewModel.clearSearch()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .onChange(of: viewModel.searchQuery) { _, newValue in
+                        Task {
+                            try? await Task.sleep(nanoseconds: 500_000_000)  // 500ms debounce
+                            if viewModel.searchQuery == newValue {
+                                await viewModel.search()
+                            }
+                        }
+                    }
+                }
+
+                if !viewModel.searchQuery.isEmpty {
+                    Section {
+                        Picker("Sort by", selection: $viewModel.searchSort) {
+                            Text("Most Downloads").tag(HuggingFaceSearchSort.downloads)
+                            Text("Recently Updated").tag(HuggingFaceSearchSort.lastModified)
+                            Text("Recently Published").tag(HuggingFaceSearchSort.created)
+                        }
+                        .pickerStyle(.menu)
+                        .onChange(of: viewModel.searchSort) { _, _ in
+                            Task { await viewModel.search() }
+                        }
+                    }
+                }
+
+                if viewModel.isSearching {
+                    Section("Search Results") {
+                        HStack {
+                            ProgressView()
+                            Text("Searching...")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else if let error = viewModel.searchError {
+                    Section("Search Results") {
+                        Text("Search failed: \(error)")
+                            .foregroundStyle(.red)
+                    }
+                } else if !viewModel.searchResults.isEmpty {
+                    Section("Search Results") {
+                        ForEach(viewModel.searchResults) { result in
+                            searchResultRow(result)
+                        }
+                    }
+                } else if !viewModel.searchQuery.isEmpty {
+                    Section("Search Results") {
+                        Text("No results found")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("Installed") {
                     if viewModel.installed.isEmpty {
                         Text("No models yet — download one below").foregroundStyle(.secondary)
@@ -82,6 +152,24 @@ struct ModelLibraryView: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func searchResultRow(_ result: HuggingFaceSearchResult) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(result.id).font(.body)
+                    Text("\(result.author) · \(result.downloads) downloads · \(result.lastModified)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    // TODO: Add fit badge based on GGUF file sizes
+                }
+                Spacer()
+                // TODO: Add download button
+            }
+        }
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder
