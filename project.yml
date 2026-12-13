@@ -27,9 +27,51 @@ targets:
       - framework: ./Vendors/llama.xcframework
         embed: true
         codeSign: true
+      # whisper.xcframework stays an APP dependency for EMBEDDING only: it is a
+      # dynamic framework that WhisperBridge (via WhisperCShim) links against,
+      # so the app bundle must carry it for dyld at runtime. The app's Swift
+      # code imports neither whisper nor the shim — WhisperBridge owns that.
       - framework: ./Vendors/whisper.xcframework
         embed: true
         codeSign: true
+      - target: WhisperBridge
+        embed: true
+        codeSign: true
+  # ggml-free C API over whisper.cpp. Its header exposes only opaque pointers
+  # and plain C types and never includes whisper.h, so the app's compile
+  # closure sees shim.pcm (ggml-free) instead of whisper.pcm — breaking the
+  # llama/whisper ggml.h ODR collision (see WhisperCShim/include/WhisperCShim.h).
+  WhisperCShim:
+    type: library.static
+    platform: iOS
+    sources: [WhisperCShim]
+    dependencies:
+      - framework: ./Vendors/whisper.xcframework
+        embed: false
+  # Encapsulates whisper interop so the app module never loads whisper's
+  # Clang module (llama.framework and whisper.framework vendor different ggml.h
+  # files; one module importing both fails Clang's ODR check on ggml_op).
+  # Reaches whisper exclusively through WhisperCShim. Public interface is
+  # Swift-only — see WhisperBridge/SpeechToTextEngine.swift.
+  WhisperBridge:
+    type: framework
+    platform: iOS
+    sources: [WhisperBridge]
+    settings:
+      base:
+        # The app embeds+codesigns WhisperBridge.framework (CodeSignOnCopy);
+        # a framework product needs an Info.plist to be signable.
+        GENERATE_INFOPLIST_FILE: YES
+        # XcodeGen does not wire library.static target dependencies into a
+        # framework target's link phase (verified: WhisperBridge linked with
+        # undefined _whisper_shim_* symbols, no Frameworks phase generated).
+        # Link the shim archive explicitly — it lands in BUILT_PRODUCTS_DIR.
+        LIBRARY_SEARCH_PATHS: ["$(inherited)", "$(BUILT_PRODUCTS_DIR)"]
+        OTHER_LDFLAGS: ["$(inherited)", "-lWhisperCShim"]
+    dependencies:
+      - target: WhisperCShim
+      - framework: ./Vendors/whisper.xcframework
+        embed: false
   AtriumTests:
     type: bundle.unit-test
     platform: iOS
@@ -41,5 +83,11 @@ targets:
       - framework: ./Vendors/llama.xcframework
         embed: false
       - framework: ./Vendors/whisper.xcframework
+        embed: false
+      # Link-only, mirroring the whisper.xcframework entry above: the app host
+      # embeds WhisperBridge.framework; the test bundle resolves it at runtime
+      # via @executable_path/Frameworks (the pattern WhisperLinkageTests proves).
+      # XcodeGen defaults target deps to embed — must be explicit.
+      - target: WhisperBridge
         embed: false
       - target: Atrium

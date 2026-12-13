@@ -1,0 +1,4 @@
+module WhisperCShim {
+    header "WhisperCShim.h"
+    export *
+}

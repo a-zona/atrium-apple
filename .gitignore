@@ -12,3 +12,8 @@ build/
 Vendors/
 .build/
 !Scripts/
+
+# The developer's global gitignore excludes all `include/` directories, which
+# silently skipped the shim's public headers on first commit. Re-include them
+# (WhisperCShim.c includes its header by path; XcodeGen packages the modulemap).
+!WhisperCShim/include/
