@@ -12,12 +12,17 @@ final class DrawerViewModel {
     let modelContext: ModelContext
     var selectedTagID: UUID?
 
+    /// Tag list kept in sync with the store so creation triggers observation
+    /// and the UI refreshes immediately (spec §5.2).
+    private(set) var allTags: [Tag] = []
+
     init(modelContext: ModelContext) {
         self.modelContext = modelContext
+        refreshTags()
     }
 
-    func allTags() -> [Tag] {
-        (try? modelContext.fetch(
+    private func refreshTags() {
+        allTags = (try? modelContext.fetch(
             FetchDescriptor<Tag>(sortBy: [SortDescriptor(\.name)])
         )) ?? []
     }
@@ -43,6 +48,7 @@ final class DrawerViewModel {
         do { try modelContext.save() } catch {
             logger.error("save failed: \(error, privacy: .public)")
         }
+        refreshTags()
         return tag
     }
 }

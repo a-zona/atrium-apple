@@ -45,12 +45,28 @@ struct DrawerViewModelTests {
         #expect(sections.last?.kind == .older)
     }
 
+    @Test func createdTagAppearsInAllTags() throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let viewModel = DrawerViewModel(modelContext: context)
+
+        // Initially no tags
+        #expect(viewModel.allTags.isEmpty)
+
+        // Create a tag
+        viewModel.createTag(name: "Test", colorHex: "#FF0000")
+
+        // Tag should appear immediately
+        #expect(viewModel.allTags.count == 1)
+        #expect(viewModel.allTags.first?.name == "Test")
+    }
+
     @Test func createTagPersists() throws {
         let container = try TestHelpers.makeContainer()
         let context = container.mainContext
         let vm = DrawerViewModel(modelContext: context)
         let tag = vm.createTag(name: "Personal", colorHex: "#34C759")
-        #expect(vm.allTags().map(\.name) == ["Personal"])
+        #expect(vm.allTags.map(\.name) == ["Personal"])
         #expect(tag.colorHex == "#34C759")
     }
 }

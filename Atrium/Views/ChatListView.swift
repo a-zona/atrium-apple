@@ -61,7 +61,7 @@ struct ChatListView: View {
                         TagPill(label: "All", isSelected: selectedTagID == nil) {
                             selectedTagID = nil
                         }
-                        ForEach(vm.allTags()) { tag in
+                        ForEach(vm.allTags) { tag in
                             TagPill(
                                 label: tag.name,
                                 colorHex: tag.colorHex,
@@ -102,7 +102,7 @@ struct ChatListView: View {
                                 Button("Rename…") { renameChat(chat) }
                                 Menu("Move to tag") {
                                     Button("None") { ChatRepository.setTag(nil, for: chat, in: modelContext) }
-                                    ForEach(vm.allTags()) { tag in
+                                    ForEach(vm.allTags) { tag in
                                         Button(tag.name) { ChatRepository.setTag(tag, for: chat, in: modelContext) }
                                     }
                                 }
