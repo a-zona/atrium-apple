@@ -84,11 +84,91 @@ struct ModelLibraryViewModelTests {
         // BYO download started (task exists); let it finish or cancel — either is fine
         vm.cancelDownload(id: vm.tasks.keys.first ?? "none")
     }
+
+    private static let validBYOURL = "bartowski/SmolLM2-135M-Instruct-GGUF/SmolLM2-135M-Instruct-Q4_K_M.gguf"
+
+    @Test func byoDuplicateInFlightIsIgnored() async throws {
+        let transport = FakeCountingTransport()
+        let (vm, _, dir) = try makeVM(transport: transport)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(vm.addBYO(urlString: Self.validBYOURL) == true)
+        let firstTask = vm.tasks.values.first!
+        // Second add in the SAME main-actor turn: the first task is still
+        // .queued (non-terminal), so the duplicate must be ignored — mirroring
+        // startDownload's in-flight guard.
+        #expect(vm.addBYO(urlString: Self.validBYOURL) == false)
+        #expect(vm.tasks.count == 1)
+        #expect(vm.tasks[firstTask.id] === firstTask) // not replaced by a second task
+        for _ in 0..<200 {
+            if vm.tasks[firstTask.id]?.state == .completed { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(vm.tasks[firstTask.id]?.state == .completed)
+        #expect(transport.runCount == 1) // the duplicate never started a second download
+    }
+
+    @Test func byoReAddAfterCompletionStartsFreshDownload() async throws {
+        let transport = FakeCountingTransport()
+        let (vm, _, dir) = try makeVM(transport: transport)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(vm.addBYO(urlString: Self.validBYOURL) == true)
+        let firstTask = vm.tasks.values.first!
+        for _ in 0..<200 {
+            if vm.tasks[firstTask.id]?.state == .completed { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(vm.tasks[firstTask.id]?.state == .completed)
+        // Terminal-state re-add is NOT swallowed: like startDownload's
+        // re-download, a fresh task replaces the completed one and runs again.
+        #expect(vm.addBYO(urlString: Self.validBYOURL) == true)
+        let secondTask = vm.tasks[firstTask.id]!
+        #expect(secondTask !== firstTask)
+        for _ in 0..<200 {
+            if vm.tasks[firstTask.id]?.state == .completed { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(vm.tasks[firstTask.id]?.state == .completed)
+        #expect(transport.runCount == 2)
+    }
+
+    @Test func byoMalformedURLSetsErrorAndNoTask() async throws {
+        let (vm, _, dir) = try makeVM()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(vm.addBYO(urlString: "not a url") == false)
+        #expect(vm.byoError != nil)
+        #expect(vm.tasks.isEmpty)
+    }
+
+    @Test func byoSuccessClearsError() async throws {
+        let (vm, _, dir) = try makeVM()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // Seed the rejection feedback, then accept a valid URL.
+        #expect(vm.addBYO(urlString: "not a url") == false)
+        #expect(vm.byoError != nil)
+        #expect(vm.addBYO(urlString: Self.validBYOURL) == true)
+        #expect(vm.byoError == nil)
+        #expect(vm.tasks.count == 1)
+        vm.cancelDownload(id: vm.tasks.keys.first ?? "none")
+    }
 }
 
 // Shared fakes (also usable by other suites — keep private-per-file to avoid collisions)
 private struct FakeOKTransport: DownloadTransacting {
     func run(source: URL, destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        progress(1.0)
+        try Data("modelbytes".utf8).write(to: destination)
+    }
+}
+
+// Counts transport runs so the BYO duplicate-guard tests can prove exactly
+// one (or two) downloads started. `final class` + runCount mirrors
+// DownloadManagerTests' FakeTransport: reference semantics across the
+// manager's copy; @unchecked Sendable because runCount is only touched
+// sequentially (tests await task completion before reading it).
+private final class FakeCountingTransport: DownloadTransacting, @unchecked Sendable {
+    var runCount = 0
+    func run(source: URL, destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        runCount += 1
         progress(1.0)
         try Data("modelbytes".utf8).write(to: destination)
     }

@@ -37,6 +37,9 @@ actor LlamaContext {
     private var temporaryInvalidCChars: [CChar] = []
 
     private(set) var isDone = false
+    /// True when prompt processing failed (llama_process != 0) — the engine
+    /// converts this into a thrown error instead of a silent empty stream.
+    private(set) var promptProcessFailed = false
     var nLen: Int32
     private var nCur: Int32 = 0
 
@@ -101,6 +104,7 @@ actor LlamaContext {
         sampling = chain
 
         isDone = false
+        promptProcessFailed = false
         nCur = 0
         tokensList = tokenize(text: text, addBOS: true)
         temporaryInvalidCChars = []
@@ -110,8 +114,11 @@ actor LlamaContext {
             _ = addBatch(token: token, pos: Int32(i), logits: i == tokensList.count - 1)
         }
         if llama_process(context, LLAMA_PROCESS_TYPE_DECODE, batch) != 0 {
-            // Prompt processing failed — surface as done-with-empty rather than crash;
-            // the engine checks isDone and yields nothing.
+            // Prompt processing failed — don't crash, and don't let the engine
+            // surface a silent empty stream either: isDone stops the decode loop
+            // and promptProcessFailed is what the engine checks to throw a
+            // retryable error (LlamaEngine.generate).
+            promptProcessFailed = true
             isDone = true
         }
         nCur = Int32(tokensList.count)

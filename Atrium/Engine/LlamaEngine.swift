@@ -46,6 +46,15 @@ actor GenerationGate {
     }
 }
 
+/// Tracks whether the current generation cycle yielded any text piece. A
+/// class (not a captured `var`): Swift 6 rejects mutating a captured var
+/// inside the gate's @Sendable closure. No lock needed — the generation gate
+/// serializes cycles, and the flag is read only after the cycle's `run`
+/// returns (happens-before via the actor).
+private final class YieldFlag: @unchecked Sendable {
+    var yieldedAny = false
+}
+
 /// Lock-serialized single-active-context cache (Swift 6 resolution for the
 /// engine's static state: the brief's `static var` pair moved into a small
 /// class so `LlamaEngine` stays a Sendable value type). `@unchecked Sendable`
@@ -113,6 +122,7 @@ struct LlamaEngine: LanguageModelEngine {
                     // it holds a strong reference to (the cache drops its own
                     // reference; deinit is deferred) — temporary double memory,
                     // accepted behavior.
+                    let yielded = YieldFlag()
                     try await Self.contextCache.generationGate.run {
                         await context.clear()
                         let template = try await context.chatTemplate()
@@ -124,9 +134,24 @@ struct LlamaEngine: LanguageModelEngine {
                         await context.completionInit(text: prompt, temperature: Float(request.temperature))
                         while !Task.isCancelled {
                             let piece = await context.completionLoop()
-                            if !piece.isEmpty { continuation.yield(piece) }
+                            if !piece.isEmpty {
+                                continuation.yield(piece)
+                                yielded.yieldedAny = true
+                            }
                             if await context.isDone { break }
                         }
+                    }
+                    // Normal-completion path only: a throwing gate body (or a
+                    // throw inside it) already propagates via catch →
+                    // finish(throwing:). If prompt processing failed and nothing
+                    // was yielded, the stream would otherwise finish "successfully"
+                    // with zero tokens — the user's message would get a silent
+                    // empty reply. Throw instead so ChatViewModel surfaces the
+                    // error banner + Retry.
+                    if await context.promptProcessFailed, !yielded.yieldedAny {
+                        throw LlamaEngineError.generationFailed(
+                            "prompt processing failed — the model could not consume the conversation"
+                        )
                     }
                     continuation.finish()
                 } catch {

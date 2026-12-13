@@ -20,6 +20,9 @@ final class ModelLibraryViewModel {
 
     private(set) var installed: [InstalledModel] = []
     private(set) var tasks: [String: DownloadTask] = [:]
+    /// User-facing feedback for a rejected BYO add (unparseable input or a
+    /// malformed download URL). Cleared on acceptance and on new input.
+    private(set) var byoError: String?
 
     init(catalog: Catalog, registry: ModelRegistry, downloadManager: DownloadManager, profile: DeviceProfile,
          sttProvider: STTEngineProvider = STTEngineProvider(registry: ModelRegistry(modelsDirectory: ModelRegistry.defaultDirectory))) {
@@ -124,15 +127,29 @@ final class ModelLibraryViewModel {
 
     @discardableResult
     func addBYO(urlString: String) -> Bool {
-        guard let parsed = HFGGUFURLParser.parse(urlString) else { return false }
+        guard let parsed = HFGGUFURLParser.parse(urlString) else {
+            byoError = "Couldn't read that link — expected a huggingface.co owner/repo/file.gguf URL"
+            return false
+        }
         let id = "byo-\(parsed.repoID.replacingOccurrences(of: "/", with: "-"))-\(parsed.filename)"
         let displayName = parsed.filename
             .replacingOccurrences(of: ".gguf", with: "")
             .replacingOccurrences(of: "_", with: " ")
-        guard let sourceURL = try? HuggingFaceClient.downloadURL(repoID: parsed.repoID,
-                                                                 revision: parsed.revision,
-                                                                 filename: parsed.filename) else {
-            logger.error("malformed BYO URL for \(id, privacy: .public)")
+        // In-flight duplicate guard, mirroring startDownload: a task that
+        // exists and is NOT terminal means the download is already running —
+        // ignore the duplicate rather than start a second download to the same
+        // destination. A terminal (completed/failed/cancelled) task falls
+        // through and behaves like startDownload's re-download: a fresh task
+        // replaces it.
+        guard tasks[id] == nil || isTerminal(tasks[id]!.state) else { return false }
+        let sourceURL: URL
+        do {
+            sourceURL = try HuggingFaceClient.downloadURL(repoID: parsed.repoID,
+                                                          revision: parsed.revision,
+                                                          filename: parsed.filename)
+        } catch {
+            logger.error("malformed BYO URL for \(id, privacy: .public): \(error, privacy: .public)")
+            byoError = error.localizedDescription
             return false
         }
         let task = DownloadTask(id: id)
@@ -160,8 +177,13 @@ final class ModelLibraryViewModel {
                 logger.error("BYO download \(id, privacy: .public) failed: \(error, privacy: .public)")
             }
         }
+        byoError = nil
         return true
     }
+
+    /// Clears BYO rejection feedback when the user starts typing again
+    /// (the view's TextField change handler).
+    func clearBYOError() { byoError = nil }
 
     private func isTerminal(_ state: DownloadState) -> Bool {
         if case .completed = state { return true }

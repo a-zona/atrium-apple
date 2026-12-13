@@ -28,7 +28,11 @@ struct ModelLibraryView: View {
                         }
                     }
                     .onDelete { offsets in
-                        for index in offsets { viewModel.delete(viewModel.installed[index]) }
+                        // Resolve the models BEFORE deleting: each delete
+                        // triggers refresh(), which reassigns `installed` and
+                        // would shift the remaining offsets out of range.
+                        let models = offsets.map { viewModel.installed[$0] }
+                        for model in models { viewModel.delete(model) }
                     }
                     if !viewModel.installed.isEmpty {
                         Text("Total: \(viewModel.totalInstalledBytes / 1_000_000) MB")
@@ -58,6 +62,7 @@ struct ModelLibraryView: View {
                     TextField("huggingface.co/owner/repo/model-Q4_K_M.gguf", text: $byoInput)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .onChange(of: byoInput) { _, _ in viewModel.clearBYOError() }
                         .onSubmit {
                             if viewModel.addBYO(urlString: byoInput) { byoInput = "" }
                         }
@@ -65,6 +70,9 @@ struct ModelLibraryView: View {
                         if viewModel.addBYO(urlString: byoInput) { byoInput = "" }
                     }
                     .disabled(byoInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if let byoError = viewModel.byoError {
+                        Text(byoError).font(.caption).foregroundStyle(.red)
+                    }
                 }
             }
             .navigationTitle("Models")
