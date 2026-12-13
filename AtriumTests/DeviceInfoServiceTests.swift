@@ -2,15 +2,31 @@ import Testing
 @testable import Atrium
 
 struct DeviceInfoServiceTests {
+    // Sanity ceiling: no real consumer device reports more than this. Guards
+    // against unit errors (e.g. a stray * 1024 on an already-byte value, which
+    // would inflate a disk reading into the hundreds of TB).
+    private static let plausibleByteLimit: Int64 = 64 * 1024 * 1024 * 1024 * 1024 // 64 TiB
+
     @Test func getDeviceInfoReturnsValues() {
         let service = DeviceInfoService()
         let info = service.getDeviceInfo()
 
         #expect(info.cpuType != "")
+        #expect(info.cpuType != "Unknown", "CPU type should resolve to a brand string or hw.machine on simulator and device")
         #expect(info.coreCount > 0)
         #expect(info.ramTotal > 0)
         #expect(info.ramUsed >= 0)
+        #expect(info.ramUsed <= info.ramTotal, "Process footprint cannot exceed physical RAM")
         #expect(info.diskFree > 0)
         #expect(info.diskTotal > 0)
+
+        // Free space can never exceed total capacity.
+        #expect(info.diskFree <= info.diskTotal)
+
+        // Values are reported in bytes; a sane device stays under the ceiling.
+        #expect(info.ramTotal < Self.plausibleByteLimit)
+        #expect(info.ramUsed < Self.plausibleByteLimit)
+        #expect(info.diskFree < Self.plausibleByteLimit)
+        #expect(info.diskTotal < Self.plausibleByteLimit)
     }
 }

@@ -35,13 +35,30 @@ struct DeviceInfoService: Sendable {
     // MARK: - Private helpers
 
     private func getCpuType() -> String {
+        // `machdep.cpu.brand_string` is primarily a macOS sysctl and is commonly
+        // unavailable on physical iOS devices, so fall back to `hw.machine`
+        // (e.g. "iPhone17,1", "arm64") which is present on both. This keeps the
+        // value informative rather than degrading to "Unknown" on device.
+        if let brand = sysctlString("machdep.cpu.brand_string") {
+            return brand
+        }
+        if let machine = sysctlString("hw.machine") {
+            return machine
+        }
+        return "Unknown"
+    }
+
+    /// Reads a string-valued sysctl. Returns nil when the key is unavailable or
+    /// empty, so callers can chain fallbacks.
+    private func sysctlString(_ key: String) -> String? {
         var size: Int = 0
-        sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
-        guard size > 0 else { return "Unknown" }
+        guard sysctlbyname(key, nil, &size, nil, 0) == 0, size > 0 else { return nil }
 
         var bytes = [CChar](repeating: 0, count: size)
-        sysctlbyname("machdep.cpu.brand_string", &bytes, &size, nil, 0)
-        return String(cString: bytes)
+        guard sysctlbyname(key, &bytes, &size, nil, 0) == 0 else { return nil }
+
+        let value = String(cString: bytes)
+        return value.isEmpty ? nil : value
     }
 
     private func getRamUsed() -> Int64 {
@@ -62,9 +79,11 @@ struct DeviceInfoService: Sendable {
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
 
         do {
+            // `volumeAvailableCapacity` / `volumeTotalCapacity` already report
+            // bytes, so no unit conversion is needed.
             let values = try url.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeTotalCapacityKey])
-            let free = Int64(values.volumeAvailableCapacity ?? 0) * 1024  // Convert to bytes
-            let total = Int64(values.volumeTotalCapacity ?? 0) * 1024
+            let free = Int64(values.volumeAvailableCapacity ?? 0)
+            let total = Int64(values.volumeTotalCapacity ?? 0)
             return (free, total)
         } catch {
             return (0, 0)
