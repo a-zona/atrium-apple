@@ -59,16 +59,17 @@ Run the app in Xcode (iPhone + iPad simulators or device) and check:
 
 Deferred review minors from Plan 3 execution are listed in §6.
 
-## 5. Process notes for Plan 2
+## 5. Process notes (Plans 2-3)
 
 - Keep the pre-flight plan scan + ledger ruling discipline (it caught 4 real plan defects before coding in Plan 1).
 - Simulator destination on this machine: `name=iPhone 17 Pro,OS=27.0` (bare name is ambiguous across runtimes).
 - `xcodegen generate` is a post-clone step (generated `Atrium.xcodeproj` is gitignored; `Atrium/Info.plist` is committed and regenerable from `project.yml`).
 - Do not index raw SwiftData relationship arrays for order-sensitive assertions — they are unordered (Plan 1 Task 8 lesson).
+- **False-green test filters (Plan 3 Task 7 lesson):** suite-level `-only-testing:AtriumTests/<Suite>` filters run 0 Swift Testing tests yet xcodebuild still prints `** TEST SUCCEEDED **`. Verify any specific/gated test by name in a FULL-TARGET run log — never trust a filtered run's verdict. Related: env vars on the xcodebuild command line do not reach the simulator test process; inject via `xcrun simctl spawn <UDID> launchctl setenv` and unset afterwards (Plan 2 Task 9 + Plan 3 Task 7).
 
 ## 6. Plan 3 deferred polish
 
-Committed record of review minors deferred during Plan 3 execution — the SDD ledger that spawned them is gitignored scratch, so this section is the durable record. Skipped: minors fixed during the plan itself (Task 4's capture-start-failure copy and raw-payload mapping, fixed by the Task 5 UI work; Task 6's YieldFlag comment, fixed in b172749).
+Committed record of review minors deferred during Plan 3 execution — the SDD ledger that spawned them is gitignored scratch, so this section is the durable record. Skipped: minors fixed during the plan itself (Task 4's capture-start-failure copy and raw-payload mapping, fixed by the Task 5 UI work; Task 6's YieldFlag comment, fixed in b172749); and Task 4's "stop()-race claim over-tight" minor, which is a correction to a past report's claim rather than polish work (the NSLock keeps the code safe; worst case one trailing buffer dropped).
 
 - **Task 1:** `scripts/fetch-whisper.sh` missing trailing newline (cosmetic).
 - **Task 2:** `AtriumTests/CatalogTests.swift` `sttEntriesPresentWithVerifiedData` pins filename/size/sha256 but not the HF revision (`5359861c…`) — the sha256 assertions make silent drift nearly impossible.
