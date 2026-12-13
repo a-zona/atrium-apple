@@ -60,6 +60,7 @@ Run the app in Xcode (iPhone + iPad simulators or device) and check:
 9. **Context eviction extended to cover STT contexts** — `WhisperContextCache` (WhisperBridge/WhisperEngine.swift) holds whisper contexts with no eviction path; item 1's memory-pressure wiring covers the LLM `ContextCache` only.
 10. **Backgrounding-during-recording decision** (durable minor: §6 Task 4/final-review M-2) — AVAudioEngine interrupts on suspend and the cap runs on capturer-elapsed time, so the first post-resume tick can trip the cap and transcribe truncated audio; decide pause vs stop-and-transcribe in the device pass.
 11. **Settings line for spec §4.1's "manual override" language setting** — currently scoped as future (auto-detect only); the language plumbing is centralized at `WhisperCShim.c:38`.
+12. **Tags not saving on iPad** — user-reported bug (2026-12-13): tags are not being saved when editing on iPad. Likely SwiftUI state management or SwiftData context issue specific to iPad layout (split view, navigation). Investigate and fix.
 
 Deferred review minors from Plan 3 execution are listed in §6.
 
