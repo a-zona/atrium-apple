@@ -56,6 +56,10 @@ Run the app in Xcode (iPhone + iPad simulators or device) and check:
 5. **STT gate auto-coverage** when a user-facing Wi-Fi/cellular toggle lands (v1 ships the hard Wi-Fi gate; simulator downloads follow the host network).
 6. **Continuous dictation mode** (spec §6.4 — designed-for toggle).
 7. **TTS / voice-out** (spec §6.5).
+8. **abort_callback plumbing so an in-flight `whisper_full` is cancellable** — spec §6.4 continuous mode will need it; the batch `transcribe(samples:sampleRate:)` seam cannot express cancellation.
+9. **Context eviction extended to cover STT contexts** — `WhisperContextCache` (WhisperBridge/WhisperEngine.swift) holds whisper contexts with no eviction path; item 1's memory-pressure wiring covers the LLM `ContextCache` only.
+10. **Backgrounding-during-recording decision** (durable minor: §6 Task 4/final-review M-2) — AVAudioEngine interrupts on suspend and the cap runs on capturer-elapsed time, so the first post-resume tick can trip the cap and transcribe truncated audio; decide pause vs stop-and-transcribe in the device pass.
+11. **Settings line for spec §4.1's "manual override" language setting** — currently scoped as future (auto-detect only); the language plumbing is centralized at `WhisperCShim.c:38`.
 
 Deferred review minors from Plan 3 execution are listed in §6.
 
@@ -66,6 +70,7 @@ Deferred review minors from Plan 3 execution are listed in §6.
 - `xcodegen generate` is a post-clone step (generated `Atrium.xcodeproj` is gitignored; `Atrium/Info.plist` is committed and regenerable from `project.yml`).
 - Do not index raw SwiftData relationship arrays for order-sensitive assertions — they are unordered (Plan 1 Task 8 lesson).
 - **False-green test filters (Plan 3 Task 7 lesson):** suite-level `-only-testing:AtriumTests/<Suite>` filters run 0 Swift Testing tests yet xcodebuild still prints `** TEST SUCCEEDED **`. Verify any specific/gated test by name in a FULL-TARGET run log — never trust a filtered run's verdict. Related: env vars on the xcodebuild command line do not reach the simulator test process; inject via `xcrun simctl spawn <UDID> launchctl setenv` and unset afterwards (Plan 2 Task 9 + Plan 3 Task 7).
+- **Review verdicts must enumerate their minors into the ledger (or §6)** — a count without content leaves the durable record incomplete (Plan 3 Task 7 lesson).
 
 ## 6. Plan 3 deferred polish
 
@@ -86,3 +91,5 @@ Committed record of review minors deferred during Plan 3 execution — the SDD l
 - **Task 5:** `canRetry` untested (one-line derivation, excluded explicitly).
 - **Task 5:** the defaulted `sttProvider` init param is verified benign (construction touches no disk/UserDefaults); residual: a future test calling `setDefaultSTT` on a fixture VM would write the global key.
 - **Task 6:** `HuggingFaceError` is not `LocalizedError` → generic Foundation text on the downloadURL-throw path (near-unreachable; no parse-valid input deterministically throws).
+- **Task 5/final-review M-1:** orphaned transcription continues after view teardown during `.transcribing` (ChatDetailView.swift:83 cancels only `.recording`; harmless — draft not persisted, mic stopped; bounded 1-3s CPU waste; cancelling the transcription task on teardown would need an exposed Task handle).
+- **Task 4/final-review M-2:** backgrounding during recording is unspecified — AVAudioEngine interrupts on suspend and elapsed is wall-clock from startDate, so the first post-resume tick trips the cap and may transcribe truncated audio; decide behavior (pause vs stop-and-transcribe) in the device pass (backlog item 10).
