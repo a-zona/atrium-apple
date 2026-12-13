@@ -109,12 +109,15 @@ struct HuggingFaceSearchClient: Sendable {
         case missingModelID
     }
 
-    private static func parse(models data: Data) throws -> [HuggingFaceSearchResult] {
+    // Internal (not private) so the parse logic can be unit-tested directly.
+    static func parse(models data: Data) throws -> [HuggingFaceSearchResult] {
         guard let objects = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             throw SearchError.parsingError(PayloadError.notAnArray)
         }
         return try objects.map { object in
-            guard let id = (object["_id"] as? String) ?? (object["id"] as? String) else {
+            // Prefer the readable repo id ("meta-llama/Meta-Llama-3-8B-Instruct");
+            // `_id` is an opaque hash and only a last-resort fallback.
+            guard let id = (object["id"] as? String) ?? (object["modelId"] as? String) ?? (object["_id"] as? String) else {
                 throw SearchError.parsingError(PayloadError.missingModelID)
             }
             return HuggingFaceSearchResult(

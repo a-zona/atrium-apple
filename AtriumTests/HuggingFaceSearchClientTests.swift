@@ -170,6 +170,27 @@ struct HuggingFaceSearchClientTests {
         #expect(HuggingFaceSearchSort.created.rawValue == "createdAt")
     }
 
+    @Test func parseUsesReadableModelId() throws {
+        let json = """
+        [{
+          "_id": "661f97d0b00f5f1f620c4f25",
+          "id": "meta-llama/Meta-Llama-3-8B-Instruct",
+          "modelId": "meta-llama/Meta-Llama-3-8B-Instruct",
+          "author": "meta-llama",
+          "downloads": 558685,
+          "likes": 7268,
+          "lastModified": "2024-04-17T09:35:12.000Z",
+          "tags": ["llama"],
+          "siblings": []
+        }]
+        """
+        let data = json.data(using: .utf8)!
+        let results = try HuggingFaceSearchClient.parse(models: data)
+
+        #expect(results.count == 1)
+        #expect(results[0].id == "meta-llama/Meta-Llama-3-8B-Instruct")
+    }
+
     @Test func searchErrorsHaveLocalizedDescriptions() {
         let errors: [HuggingFaceSearchClient.SearchError] = [
             .invalidURL,
