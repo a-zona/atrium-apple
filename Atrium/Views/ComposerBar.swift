@@ -23,19 +23,21 @@ struct ComposerBar: View {
             if isGenerating {
                 Button(action: onStop) {
                     Image(systemName: "stop.circle.fill")
-                        .font(.title2)
+                        .font(.title)
                         .foregroundStyle(.red)
                 }
                 .buttonStyle(.plain)
+                .frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel("Stop generating")
             } else {
                 Button(action: onSend) {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.title2)
+                        .font(.title)
                         .foregroundStyle(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                          ? Color(.systemGray3) : Color.accentColor)
                 }
                 .buttonStyle(.plain)
+                .frame(minWidth: 44, minHeight: 44)
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Send message")
             }
@@ -47,10 +49,11 @@ struct ComposerBar: View {
                     // fallback — the swipe alone is not reachable by VoiceOver).
                     Button(action: dictation.cancel) {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.title3)
+                            .font(.title2)
                             .foregroundStyle(Color(.systemGray2))
                     }
                     .buttonStyle(.plain)
+                    .frame(minWidth: 44, minHeight: 44)
                     .accessibilityLabel("Discard recording")
                 }
 
@@ -60,7 +63,7 @@ struct ComposerBar: View {
                     switch dictation.state {
                     case .idle:
                         Image(systemName: "mic.fill")
-                            .font(.title3)
+                            .font(.title)
                             .foregroundStyle(Color(.systemGray2))
                     case .recording:
                         DictationLevelBars(levels: dictation.levels)
@@ -72,6 +75,7 @@ struct ComposerBar: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .frame(minWidth: 44, minHeight: 44)
                 .disabled(dictation.state == .transcribing)
                 .accessibilityLabel(dictation.state == .recording ? "Stop dictation" : "Start dictation")
                 .simultaneousGesture(
