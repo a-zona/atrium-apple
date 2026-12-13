@@ -13,15 +13,21 @@ final class ModelLibraryViewModel {
     let registry: ModelRegistry
     let downloadManager: DownloadManager
     let profile: DeviceProfile
+    /// Dictation default-model state (spec §4.1). Defaults to a provider over
+    /// the app's real models directory so existing call sites keep compiling;
+    /// `makeDefault()` passes one sharing the VM's own registry.
+    let sttProvider: STTEngineProvider
 
     private(set) var installed: [InstalledModel] = []
     private(set) var tasks: [String: DownloadTask] = [:]
 
-    init(catalog: Catalog, registry: ModelRegistry, downloadManager: DownloadManager, profile: DeviceProfile) {
+    init(catalog: Catalog, registry: ModelRegistry, downloadManager: DownloadManager, profile: DeviceProfile,
+         sttProvider: STTEngineProvider = STTEngineProvider(registry: ModelRegistry(modelsDirectory: ModelRegistry.defaultDirectory))) {
         self.catalog = catalog
         self.registry = registry
         self.downloadManager = downloadManager
         self.profile = profile
+        self.sttProvider = sttProvider
         refresh()
     }
 
@@ -49,6 +55,28 @@ final class ModelLibraryViewModel {
 
     func fit(for entry: CatalogEntry) -> DeviceFit {
         FitGrader.grade(entry: entry, profile: profile)
+    }
+
+    // MARK: Speech-to-text (Plan 3, spec §4.1)
+
+    /// STT catalog rows (whisper base/small). Deliberately NOT fit-graded:
+    /// FitGrader grades LLMs against chat RAM; STT models are small and
+    /// ungraded by design.
+    var sttEntries: [CatalogEntry] {
+        CatalogStore.entries(ofKind: .speechToText, in: catalog)
+    }
+
+    /// The model currently backing dictation (nil until the user picks one —
+    /// `STTEngineProvider.resolve()` then drives the first-use download prompt).
+    var defaultSTTModelID: String? { sttProvider.defaultSTTModelID }
+
+    func setDefaultSTT(_ entry: CatalogEntry) {
+        // Only installed STT models can be the dictation default (spec §4.1:
+        // registry-membership resolution). The UI only offers this on installed
+        // rows; the guard keeps direct callers honest too.
+        guard registry.contains(id: entry.id) else { return }
+        sttProvider.setDefaultSTTModelID(entry.id)
+        refresh()
     }
 
     func startDownload(_ entry: CatalogEntry) {
@@ -154,7 +182,8 @@ extension ModelLibraryViewModel {
             registry: registry,
             downloadManager: DownloadManager(registry: registry,
                                              transport: URLSessionDownloadTransport()),
-            profile: DeviceProfileProvider.current()
+            profile: DeviceProfileProvider.current(),
+            sttProvider: STTEngineProvider(registry: registry)
         )
     }
 }

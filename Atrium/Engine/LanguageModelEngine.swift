@@ -8,10 +8,16 @@ protocol LanguageModelEngine: Sendable {
 }
 
 /// App-wide service locator. Plan 2: engine resolution is per-chat via
-/// EngineProvider; the mock remains the no-model fallback.
+/// EngineProvider; the mock remains the no-model fallback. Plan 3: the STT
+/// provider sits alongside it, sharing the same ModelRegistry instance.
 struct AppServices {
     var engineProvider: EngineProvider
-    static let shared = AppServices(
-        engineProvider: EngineProvider(registry: ModelRegistry(modelsDirectory: ModelRegistry.defaultDirectory))
-    )
+    var sttProvider: STTEngineProvider
+    static let shared: AppServices = {
+        let registry = ModelRegistry(modelsDirectory: ModelRegistry.defaultDirectory)
+        return AppServices(
+            engineProvider: EngineProvider(registry: registry),
+            sttProvider: STTEngineProvider(registry: registry)
+        )
+    }()
 }

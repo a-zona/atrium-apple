@@ -42,6 +42,18 @@ struct ModelLibraryView: View {
                     }
                 }
 
+                // Plan 3, spec §4.1: dictation model management. Installed STT
+                // models also appear in "Installed" above (registry-driven,
+                // Plan 2 behavior — kept); rows here add download + the
+                // "Use for dictation" default picker. No fit badges: FitGrader
+                // grades LLMs against chat RAM; STT models are small and
+                // ungraded by design.
+                Section("Speech-to-Text") {
+                    ForEach(viewModel.sttEntries) { entry in
+                        sttRow(entry)
+                    }
+                }
+
                 Section("Bring your own GGUF") {
                     TextField("huggingface.co/owner/repo/model-Q4_K_M.gguf", text: $byoInput)
                         .textInputAutocapitalization(.never)
@@ -88,6 +100,58 @@ struct ModelLibraryView: View {
         }
         .padding(.vertical, 2)
     }
+
+    @ViewBuilder
+    private func sttRow(_ entry: CatalogEntry) -> some View {
+        let installed = viewModel.installed.contains { $0.id == entry.id }
+        let task = viewModel.tasks[entry.id]
+        let isDefault = viewModel.defaultSTTModelID == entry.id
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.name).font(.body)
+                    Text("\(entry.family) · \(Self.sttSizeFormatter.string(fromByteCount: Int64(entry.sizeBytes))) · \(entry.license)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                downloadControl(entry: entry, installed: installed, task: task)
+            }
+            if let task, case .downloading(let fraction) = task.state {
+                ProgressView(value: fraction)
+            }
+            if let task, case .failed(let message) = task.state {
+                Text(message).font(.caption).foregroundStyle(.red)
+            }
+            if installed {
+                HStack {
+                    if isDefault {
+                        Label("Dictation default", systemImage: "checkmark.circle.fill")
+                            .font(.caption).foregroundStyle(.tint)
+                    } else {
+                        Button("Use for dictation") { viewModel.setDefaultSTT(entry) }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                    Spacer()
+                    if let model = viewModel.installed.first(where: { $0.id == entry.id }) {
+                        Button(role: .destructive) { viewModel.delete(model) } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.red)
+                        .accessibilityLabel("Delete \(entry.name)")
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private static let sttSizeFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
 
     @ViewBuilder
     private func fitBadge(_ entry: CatalogEntry) -> some View {

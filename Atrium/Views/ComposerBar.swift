@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// Text composer with send/stop. The mic button is a disabled placeholder until
-/// Plan 3 ships dictation (spec §6).
+/// Text composer with send/stop and push-to-talk dictation (spec §6.2):
+/// tap the mic to record, tap again to stop and transcribe; the transcript
+/// lands in `draft` for review — never auto-sent. While recording, a
+/// left-drift swipe (or the explicit xmark) discards the take.
 struct ComposerBar: View {
     @Binding var draft: String
     let isGenerating: Bool
     let onSend: () -> Void
     let onStop: () -> Void
+    let dictation: DictationViewModel
 
     var body: some View {
         HStack(spacing: 8) {
@@ -37,16 +40,86 @@ struct ComposerBar: View {
                 .accessibilityLabel("Send message")
             }
 
-            Button {} label: {
-                Image(systemName: "mic.fill")
-                    .font(.title3)
-                    .foregroundStyle(Color(.systemGray3))
+            // Dictation control (spec §6.2 push-to-talk)
+            HStack(spacing: 8) {
+                if dictation.state == .recording {
+                    // Explicit cancel affordance (accessibility + discoverability
+                    // fallback — the swipe alone is not reachable by VoiceOver).
+                    Button(action: dictation.cancel) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(Color(.systemGray2))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Discard recording")
+                }
+
+                Button {
+                    Task { await dictation.toggle() }
+                } label: {
+                    switch dictation.state {
+                    case .idle:
+                        Image(systemName: "mic.fill")
+                            .font(.title3)
+                            .foregroundStyle(Color(.systemGray2))
+                    case .recording:
+                        DictationLevelBars(levels: dictation.levels)
+                            .foregroundStyle(.red)
+                    case .transcribing:
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: 24, height: 24)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(dictation.state == .transcribing)
+                .accessibilityLabel(dictation.state == .recording ? "Stop dictation" : "Start dictation")
+                .simultaneousGesture(
+                    // Slide-left cancel (spec §6.2): ≥40pt left drift discards
+                    // the recording. simultaneousGesture keeps the button's tap
+                    // (tap-to-stop) working for sub-threshold movement.
+                    DragGesture(minimumDistance: 16)
+                        .onEnded { value in
+                            if value.translation.width <= -40 { dictation.cancel() }
+                        }
+                )
             }
-            .buttonStyle(.plain)
-            .disabled(true)
-            .accessibilityLabel("Voice dictation — coming soon")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+}
+
+/// Live waveform feedback for the composer's mic button: five capsules whose
+/// heights follow the capturer's RMS ticks (spec §6.2). `levels` is optional —
+/// nil whenever no session owns it — and this view is only constructed while
+/// the dictation state is `.recording`, at which point the stream is live and
+/// finishes when the session ends (the consume task then drains and exits).
+struct DictationLevelBars: View {
+    let levels: AsyncStream<CapturedLevel>?
+
+    @State private var scale: CGFloat = 0.15
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<5, id: \.self) { _ in
+                Capsule()
+                    .frame(width: 3, height: 20)
+                    .scaleEffect(y: scale, anchor: .bottom)
+            }
+        }
+        .frame(height: 20)
+        .animation(.easeOut(duration: 0.12), value: scale)
+        .accessibilityHidden(true)
+        .task { await consume() }
+    }
+
+    private func consume() async {
+        guard let levels else { return }
+        for await level in levels {
+            // RMS is normalized 0...1; boost so ordinary speech moves the bars,
+            // then clamp to the 0.15...1.0 visual range.
+            scale = min(1.0, max(0.15, CGFloat(level.rms) * 4))
+        }
     }
 }

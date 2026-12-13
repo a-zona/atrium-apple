@@ -1,34 +1,60 @@
 import SwiftUI
 import SwiftData
+import UIKit
 import os
 
 private let logger = Logger(subsystem: "com.atrium.Atrium", category: "ChatDetail")
+
+/// Maps the raw failure payload (`String(describing:)` of a whisper/capture
+/// error — machine-ish text like `transcriptionFailed(code: -1)`) to
+/// human-facing alert copy. The raw payload is logged at the failure site,
+/// never rendered.
+private func friendlyFailureCopy(_ raw: String) -> String {
+    if raw.contains("couldNotInitializeContext") {
+        return "The dictation model file could not be read. It may be corrupted — re-download it in the model library, or type manually for now."
+    }
+    return "Transcription failed — your recording is kept. Retry or type manually."
+}
 
 /// The chat transcript + composer (spec §5.4).
 struct ChatDetailView: View {
     let chat: Chat
     @Environment(\.modelContext) private var modelContext
     @State private var viewModel: ChatViewModel?
+    @State private var dictation: DictationViewModel?
     @State private var showPersona = false
     @State private var showPrivacy = false
     @State private var showModelLibrary = false
 
     var body: some View {
         Group {
-            if let viewModel {
+            if let viewModel, let dictation {
                 ChatTranscriptView(
                     vm: viewModel,
                     chat: chat,
+                    dictation: dictation,
                     showPersona: $showPersona,
                     showPrivacy: $showPrivacy,
                     showModelLibrary: $showModelLibrary
                 )
             } else {
                 Color.clear.onAppear {
-                    viewModel = ChatViewModel(
+                    let vm = ChatViewModel(
                         chat: chat,
                         modelContext: modelContext,
                         engine: AppServices.shared.engineProvider.engine(for: chat)
+                    )
+                    viewModel = vm
+                    // Rebuilt with the chat view (RootView identity includes
+                    // the model id) — nothing persists across rebuilds, so a
+                    // recording in flight when the model switches is discarded
+                    // (and, as with the draft, unsent text is lost — the same
+                    // documented behavior as model switching above).
+                    dictation = DictationViewModel(
+                        provider: AppServices.shared.sttProvider,
+                        onTranscript: { text in
+                            vm.draft = vm.draft.isEmpty ? text : vm.draft + " " + text
+                        }
                     )
                 }
             }
@@ -43,6 +69,7 @@ struct ChatDetailView: View {
 struct ChatTranscriptView: View {
     @Bindable var vm: ChatViewModel
     let chat: Chat
+    let dictation: DictationViewModel
     @Binding var showPersona: Bool
     @Binding var showPrivacy: Bool
     @Binding var showModelLibrary: Bool
@@ -103,11 +130,20 @@ struct ChatTranscriptView: View {
                     }
                     .padding(.horizontal)
                 }
+                if dictation.state == .recording {
+                    // Subtle status pill (spec §6.2) — the level bars already
+                    // signal active recording; this teaches tap-to-stop.
+                    Text("Recording… tap to stop")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 2)
+                }
                 ComposerBar(
                     draft: $vm.draft,
                     isGenerating: vm.isGenerating,
                     onSend: { Task { await vm.send() } },
-                    onStop: { vm.stop() }
+                    onStop: { vm.stop() },
+                    dictation: dictation
                 )
             }
         }
@@ -169,6 +205,54 @@ struct ChatTranscriptView: View {
         .sheet(isPresented: $showModelLibrary) {
             ModelLibraryView(viewModel: ModelLibraryViewModel.makeDefault())
         }
+        // Spec §6.3 failure alerts. The three cases are mutually exclusive (one
+        // `failure` enum), so three constant-driven `.alert`s suffice.
+        .onChange(of: dictation.failure) { _, new in
+            if case .transcriptionFailed(let raw) = new {
+                // Raw payload is machine-ish (`String(describing: error)`) —
+                // log it privately, never render it (Task-4 review carry-in).
+                logger.error("transcription failed: \(raw, privacy: .private)")
+            }
+        }
+        .alert("Microphone Access", isPresented: .constant(dictation.failure == .permissionDenied)) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+                dictation.dismissFailure()
+            }
+            Button("Not Now", role: .cancel) { dictation.dismissFailure() }
+        } message: {
+            Text("Atrium records audio on your device for voice dictation. Audio never leaves your device. Microphone access is denied — enable it in Settings.")
+        }
+        .alert("Dictation Model Needed", isPresented: .constant(dictation.failure == .sttModelMissing)) {
+            Button("Download") {
+                dictation.dismissFailure()
+                showModelLibrary = true
+            }
+            Button("Not Now", role: .cancel) { dictation.dismissFailure() }
+        } message: {
+            Text("Voice dictation needs a speech-to-text model (~150 MB, downloaded once over Wi-Fi).")
+        }
+        .alert("Transcription Failed", isPresented: .constant(isTranscriptionFailed)) {
+            Button("Retry") { Task { await dictation.retry() } }
+            Button("Dismiss", role: .cancel) { dictation.dismissFailure() }
+        } message: {
+            Text(transcriptionFailureCopy)
+        }
+    }
+
+    // MARK: Dictation failure surfacing (spec §6.3)
+
+    private var isTranscriptionFailed: Bool {
+        if case .transcriptionFailed = dictation.failure { true } else { false }
+    }
+
+    private var transcriptionFailureCopy: String {
+        if case .transcriptionFailed(let raw) = dictation.failure {
+            return friendlyFailureCopy(raw)
+        }
+        return ""
     }
 
     private enum ExportFormat { case markdown, json }
