@@ -1,0 +1,119 @@
+import Foundation
+
+/// A model returned by the HuggingFace `/api/models` search endpoint.
+struct HuggingFaceSearchResult: Identifiable, Sendable {
+    let id: String  // model id (e.g., "unsloth/Qwen4-7B-Chat-GGUF")
+    let author: String
+    let downloads: Int
+    let likes: Int
+    let lastModified: String  // ISO 8601 date string
+    let tags: [String]  // includes quantization info
+    let siblings: [Sibling]  // files in the repo
+
+    struct Sibling: Sendable {
+        let filename: String
+        let size: Int64?  // bytes, may be nil for large files
+    }
+}
+
+enum HuggingFaceSearchSort: String, Sendable {
+    case lastModified = "lastModified"
+    case downloads = "downloads"
+    case created = "created"
+}
+
+/// Queries the public (unauthenticated) HuggingFace model search API with
+/// partial matching and sorting. URLSession is injectable so tests can run
+/// without network access (see HuggingFaceSearchClientTests).
+struct HuggingFaceSearchClient: Sendable {
+    enum SearchError: Error {
+        case invalidURL
+        case networkError(Error)
+        case parsingError(Error)
+        case noResults
+    }
+
+    private let session: URLSession
+
+    init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    func search(query: String, sort: HuggingFaceSearchSort, limit: Int = 20) async throws -> [HuggingFaceSearchResult] {
+        let url = try buildURL(query: query, sort: sort, limit: limit)
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(from: url)
+        } catch {
+            throw SearchError.networkError(error)
+        }
+        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+            throw SearchError.networkError(URLError(.badServerResponse))
+        }
+
+        do {
+            return try Self.parse(models: data)
+        } catch let error as SearchError {
+            throw error
+        } catch {
+            throw SearchError.parsingError(error)
+        }
+    }
+
+    // MARK: - URL building
+
+    private func buildURL(query: String, sort: HuggingFaceSearchSort, limit: Int) throws -> URL {
+        var components = URLComponents(string: "https://huggingface.co/api/models")!
+        components.queryItems = [
+            URLQueryItem(name: "search", value: query),
+            URLQueryItem(name: "sort", value: sort.rawValue),
+            URLQueryItem(name: "limit", value: String(limit))
+        ]
+        guard let url = components.url else { throw SearchError.invalidURL }
+        return url
+    }
+
+    // MARK: - Parsing
+
+    private enum PayloadError: Error {
+        case notAnArray
+        case missingModelID
+    }
+
+    private static func parse(models data: Data) throws -> [HuggingFaceSearchResult] {
+        guard let objects = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw SearchError.parsingError(PayloadError.notAnArray)
+        }
+        return try objects.map { object in
+            guard let id = (object["_id"] as? String) ?? (object["id"] as? String) else {
+                throw SearchError.parsingError(PayloadError.missingModelID)
+            }
+            return HuggingFaceSearchResult(
+                id: id,
+                author: object["author"] as? String ?? "",
+                downloads: object["downloads"] as? Int ?? 0,
+                likes: object["likes"] as? Int ?? 0,
+                lastModified: object["lastModified"] as? String ?? "",
+                tags: object["tags"] as? [String] ?? [],
+                siblings: parseSiblings(object["siblings"])
+            )
+        }
+    }
+
+    /// Sibling entries carry the repo filename under `rfilename`; `size` is
+    /// optional (LFS-backed files may omit it) and, when present under `lfs`,
+    /// needs a second lookup.
+    private static func parseSiblings(_ raw: Any?) -> [HuggingFaceSearchResult.Sibling] {
+        guard let entries = raw as? [[String: Any]] else { return [] }
+        return entries.compactMap { entry in
+            guard let filename = (entry["rfilename"] as? String) ?? (entry["filename"] as? String) else {
+                return nil
+            }
+            let size = (entry["size"] as? NSNumber)?.int64Value
+                ?? ((entry["lfs"] as? [String: Any])?["size"] as? NSNumber)?.int64Value
+            return HuggingFaceSearchResult.Sibling(filename: filename, size: size)
+        }
+    }
+}
