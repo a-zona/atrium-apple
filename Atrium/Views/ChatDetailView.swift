@@ -312,17 +312,23 @@ struct ChatTranscriptView: View {
 
     private func export(_ chat: Chat, as format: ExportFormat) {
         let fileName = "atrium-\(chat.id.uuidString.prefix(8))"
+        // Same resolution as the chat header's model label, so the export names
+        // the model the user is actually talking to. EngineProvider falls back to
+        // the mock engine when no real model is registered for this chat; omit the
+        // model rather than write that dev placeholder into the user's file.
+        let engine = AppServices.shared.engineProvider.engine(for: chat)
+        let modelName = engine is MockLanguageModelEngine ? nil : engine.displayName
         do {
             let url: URL
             switch format {
             case .markdown:
                 url = FileManager.default.temporaryDirectory
                     .appendingPathComponent("\(fileName).md")
-                try ChatExporter.markdown(for: chat).write(to: url, atomically: true, encoding: .utf8)
+                try ChatExporter.markdown(for: chat, modelName: modelName).write(to: url, atomically: true, encoding: .utf8)
             case .json:
                 url = FileManager.default.temporaryDirectory
                     .appendingPathComponent("\(fileName).json")
-                try ChatExporter.jsonData(for: chat).write(to: url)
+                try ChatExporter.jsonData(for: chat, modelName: modelName).write(to: url)
             }
             exportItem = ExportFile(url: url)
         } catch {

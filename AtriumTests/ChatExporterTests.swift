@@ -35,5 +35,31 @@ struct ChatExporterTests {
         #expect(decoded.messages.count == 1)
         #expect(decoded.messages.first?.role == "user")
         #expect(decoded.messages.first?.content == "data")
+        #expect(decoded.model == nil)
+    }
+
+    @Test @MainActor func jsonIncludesModelName() throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        chat.title = "With model"
+        ChatRepository.appendMessage(role: .user, content: "hi", to: chat, in: context)
+
+        let data = try ChatExporter.jsonData(for: chat, modelName: "Qwen3 4B Instruct")
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(ChatExporter.ExportedChat.self, from: data)
+        #expect(decoded.model == "Qwen3 4B Instruct")
+    }
+
+    @Test @MainActor func markdownIncludesModelName() throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        chat.title = "Test chat"
+        ChatRepository.appendMessage(role: .user, content: "hi", to: chat, in: context)
+
+        let md = ChatExporter.markdown(for: chat, modelName: "Qwen3 4B Instruct")
+        #expect(md.contains("Qwen3 4B Instruct"))
     }
 }
