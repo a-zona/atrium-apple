@@ -147,7 +147,10 @@ final class ChatViewModel {
     private func persistAssistantResponse() {
         let finished = streamingText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !finished.isEmpty {
-            ChatRepository.appendMessage(role: .assistant, content: finished, to: chat, in: modelContext)
+            // Stamp the reply with the model that produced it. The mock engine's
+            // placeholder is never recorded (mirrors the export guard).
+            let modelName = engine is MockLanguageModelEngine ? nil : engine.displayName
+            ChatRepository.appendMessage(role: .assistant, content: finished, to: chat, in: modelContext, modelName: modelName)
         }
         streamingText = ""
     }

@@ -7,6 +7,9 @@ final class Message {
     var role: MessageRole
     var content: String
     var createdAt: Date
+    /// Display name of the model that produced this reply. nil for user messages
+    /// and for assistant replies that predate per-message attribution.
+    var modelName: String?
     var chat: Chat?
 
     init(role: MessageRole, content: String) {

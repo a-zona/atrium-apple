@@ -27,11 +27,13 @@ enum ChatRepository {
         role: MessageRole,
         content: String,
         to chat: Chat,
-        in context: ModelContext
+        in context: ModelContext,
+        modelName: String? = nil
     ) -> Message {
         let isFirstUserMessageOfUntitledChat =
             role == .user && chat.title == "New Chat" && chat.messages.isEmpty
         let message = Message(role: role, content: content)
+        message.modelName = modelName
         message.chat = chat
         chat.messages.append(message)
         if isFirstUserMessageOfUntitledChat {

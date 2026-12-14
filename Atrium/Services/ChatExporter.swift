@@ -6,6 +6,9 @@ enum ChatExporter {
         let role: String
         let content: String
         let date: Date
+        /// Model that produced this message (assistant replies only; nil for user
+        /// messages and legacy replies).
+        let model: String?
     }
 
     struct ExportedChat: Codable {
@@ -42,7 +45,7 @@ enum ChatExporter {
             model: modelName,
             messages: chat.messages
                 .sorted { $0.createdAt < $1.createdAt }
-                .map { ExportedMessage(role: $0.role.rawValue, content: $0.content, date: $0.createdAt) }
+                .map { ExportedMessage(role: $0.role.rawValue, content: $0.content, date: $0.createdAt, model: $0.modelName) }
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
