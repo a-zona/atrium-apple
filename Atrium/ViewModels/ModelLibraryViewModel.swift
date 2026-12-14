@@ -40,6 +40,11 @@ final class ModelLibraryViewModel {
     /// client in production wiring.
     private let searchClient: HuggingFaceSearchClient
 
+    /// Fetches a repository's file tree for the quantization browser. Also
+    /// injectable for tests (mock-session URLSession); defaults to the real
+    /// service in production wiring.
+    private let repoFileService: HFRepoFileService
+
     // The task brief specified `private(set)` for the search state, but the
     // search UI (Task 3) binds searchQuery to a TextField and the view model's
     // own tests seed searchQuery/searchResults — `private(set)` blocks both
@@ -59,13 +64,15 @@ final class ModelLibraryViewModel {
 
     init(catalog: Catalog, registry: ModelRegistry, downloadManager: DownloadManager, profile: DeviceProfile,
          sttProvider: STTEngineProvider = STTEngineProvider(registry: ModelRegistry(modelsDirectory: ModelRegistry.defaultDirectory)),
-         searchClient: HuggingFaceSearchClient = HuggingFaceSearchClient()) {
+         searchClient: HuggingFaceSearchClient = HuggingFaceSearchClient(),
+         repoFileService: HFRepoFileService = HFRepoFileService()) {
         self.catalog = catalog
         self.registry = registry
         self.downloadManager = downloadManager
         self.profile = profile
         self.sttProvider = sttProvider
         self.searchClient = searchClient
+        self.repoFileService = repoFileService
         refresh()
         refreshDeviceInfo()
     }
@@ -254,6 +261,102 @@ final class ModelLibraryViewModel {
         searchQuery = ""
         searchResults = []
         searchError = nil
+    }
+
+    // MARK: Repo file browsing (quantization browser, Task 4)
+
+    /// Full file tree of the repository currently open in the browser; nil
+    /// until the first successful `openRepoFiles` (and while loading).
+    private(set) var repoFiles: [HFRepoFile]?
+    /// True while an `openRepoFiles` request is in flight.
+    private(set) var isLoadingRepoFiles: Bool = false
+    /// User-facing failure message for the last file-tree fetch; nil on success.
+    private(set) var repoFilesError: String?
+
+    /// Loads the repository's file tree. Resets all browsing state first so a
+    /// failed retry can't show stale files.
+    func openRepoFiles(repoID: String) async {
+        isLoadingRepoFiles = true
+        repoFilesError = nil
+        repoFiles = nil
+        do {
+            repoFiles = try await repoFileService.files(repoID: repoID)
+        } catch {
+            repoFiles = nil
+            repoFilesError = error.localizedDescription
+        }
+        isLoadingRepoFiles = false
+    }
+
+    /// Clears browsing state; the repo-files view calls this when it goes away.
+    func closeRepoFiles() {
+        repoFiles = nil
+        repoFilesError = nil
+        isLoadingRepoFiles = false
+    }
+
+    /// GGUF files of the open repo, smallest first (the browser's default
+    /// sort). Non-GGUF entries (READMEs, etc.) are filtered out.
+    var ggufFiles: [HFRepoFile] {
+        (repoFiles ?? []).filter { $0.path.lowercased().hasSuffix(".gguf") }
+            .sorted { $0.sizeBytes < $1.sizeBytes }
+    }
+
+    /// Fit grade of a repo file against the current device profile.
+    func fit(forFile file: HFRepoFile) -> DeviceFit {
+        FitGrader.grade(fileSizeBytes: file.sizeBytes, profile: profile)
+    }
+
+    /// Stable download ID for a search-repo file: "hf-" + repoID and filename
+    /// with slashes flattened to dashes. Mirrors the BYO ID shape so the
+    /// task registry, destination layout, and re-download guard all behave
+    /// the same way.
+    func searchDownloadID(file: HFRepoFile, repoID: String) -> String {
+        "hf-" + repoID.replacingOccurrences(of: "/", with: "-")
+            + "-" + (file.path as NSString).lastPathComponent.replacingOccurrences(of: "/", with: "-")
+    }
+
+    /// Starts downloading a GGUF file from a search result, mirroring
+    /// `addBYO`'s structure: in-flight duplicate guard, URL construction with
+    /// error logging, then the same Task/refresh/error-handling block.
+    /// `sizeBytes: 0` matches the catalog/BYO pattern — the download manager
+    /// records the real size at registration.
+    func startSearchDownload(_ file: HFRepoFile, repoID: String) {
+        let filename = (file.path as NSString).lastPathComponent
+        let id = searchDownloadID(file: file, repoID: repoID)
+        guard tasks[id] == nil || isTerminal(tasks[id]!.state) else { return }
+        guard let sourceURL = try? HuggingFaceClient.downloadURL(repoID: repoID,
+                                                                 revision: "main",
+                                                                 filename: filename) else {
+            logger.error("malformed search download URL for \(id, privacy: .public)")
+            return
+        }
+        let task = DownloadTask(id: id)
+        tasks[id] = task
+        let descriptor = DownloadDescriptor(
+            id: id,
+            sourceURL: sourceURL,
+            destinationURL: registry.modelsRootURL().appendingPathComponent("\(id)/\(filename)"),
+            expectedSHA256: nil,
+            requiredFreeBytes: file.sizeBytes + FitGrader.runtimeOverheadBytes,
+            model: InstalledModel(id: id,
+                                  displayName: "\(QuantizationLabel.parse(fromFilename: file.path)) · \(repoID)",
+                                  repoID: repoID, revision: "main", filename: filename, sizeBytes: 0,
+                                  localPath: "", installedAt: .now, source: "huggingface",
+                                  catalogID: nil, contextLength: 4096)
+        )
+        Task {
+            do {
+                _ = try await downloadManager.start(descriptor, task: task)
+                refresh()
+            } catch is CancellationError {
+                logger.debug("search download \(id, privacy: .public) cancelled")
+            } catch DownloadError.cancelled {
+                logger.debug("search download \(id, privacy: .public) cancelled")
+            } catch {
+                logger.error("search download \(id, privacy: .public) failed: \(error, privacy: .public)")
+            }
+        }
     }
 
     private func isTerminal(_ state: DownloadState) -> Bool {
