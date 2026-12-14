@@ -12,6 +12,27 @@ struct FailingEngine: LanguageModelEngine {
     }
 }
 
+/// Yields a control token split across two streamed pieces. The word-by-word
+/// MockLanguageModelEngine keeps each token intact within one piece, so it can
+/// never catch a regression where split tokens stop being filtered; this engine
+/// delivers the end-ofutterance marker as two fragments to exercise the
+/// accumulated-text filtering path.
+struct SplitTokenEngine: LanguageModelEngine {
+    var displayName: String = "Split Token"
+    func generate(request: ChatRequest) -> AsyncThrowingStream<String, any Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                // Assembled from single-character fragments so the literal marker
+                // is never a contiguous string in source.
+                continuation.yield("Hello" + "<" + "|im_")
+                continuation.yield("end" + "|>" + " world")
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
 @MainActor
 struct ChatViewModelTests {
     @Test func sendPersistsUserAndAssistantMessages() async throws {
@@ -114,5 +135,24 @@ struct ChatViewModelTests {
         #expect(assistant.content.contains("world"))
         // Full filtered reply (the mock echoes the prompt, then the response).
         #expect(assistant.content == "You said: Test. — Hello world")
+    }
+
+    @Test func splitSpecialTokenAcrossPiecesIsStripped() async throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        let vm = ChatViewModel(chat: chat, modelContext: context, engine: SplitTokenEngine())
+
+        vm.draft = "Test"
+        await vm.send()
+
+        let messages = vm.messages
+        #expect(messages.count == 2)
+        let assistant = messages[1]
+        #expect(assistant.role == .assistant)
+        // The control token arrived split across two pieces; the accumulated-text
+        // filter must reassemble and strip it. If filtering ever regressed to
+        // per-piece, the marker would survive and this would not match.
+        #expect(assistant.content == "Hello world")
     }
 }
