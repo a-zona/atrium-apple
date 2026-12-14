@@ -34,7 +34,8 @@ struct DeviceInfoServiceTests {
         let service = DeviceInfoService()
 
         // Test known mappings
-        #expect(service.chipName(for: "iPhone17,2") == "A18 Bionic")
+        #expect(service.chipName(for: "iPhone17,2") == "A18 Pro")
+        #expect(service.chipName(for: "iPhone17,3") == "A18")
         #expect(service.chipName(for: "iPad15,4") == "Apple M3")
         #expect(service.chipName(for: "iPhone15,3") == "A16 Bionic")
 
