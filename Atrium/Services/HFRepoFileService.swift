@@ -88,11 +88,16 @@ struct HFRepoFileService: Sendable {
 
     // MARK: - URL building
 
-    /// Path components allow alphanumerics, dots, dashes and underscores;
-    /// everything else (notably the "/" separating owner from repo name) is
-    /// percent-encoded so it can't inject extra path segments.
+    /// Path components allow alphanumerics, dots, dashes, underscores and
+    /// "/". The raw slash separating owner from repo name is HF's canonical
+    /// path form for this endpoint; the percent-encoded "%2F" variant is
+    /// rejected with HTTP 400 (verified live 2026-12-14 — evidence in
+    /// docs/superpowers/plans/2026-12-14-device-followups-gpu-and-tree-url.md).
+    /// Anything else unusual is still percent-encoded defensively. The same
+    /// charset applies to `revision` (callers pass "main"; slash-safe for
+    /// future branch-style revisions).
     private static let allowedPathCharacters = CharacterSet(
-        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_"
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.-_/"
     )
 
     private static func buildURL(repoID: String, revision: String) throws -> URL {

@@ -112,15 +112,17 @@ struct HFRepoFileServiceTests {
         #expect(files == [HFRepoFile(path: "a.gguf", sizeBytes: 42)])
     }
 
-    @Test func urlPercentEncodesRepoID() async throws {
+    @Test func urlKeepsRepoIDSlashesRaw() async throws {
         let service = makeMockService()
         _ = try? await service.files(repoID: "bartowski/Llama-3.1-8B-Stheno-v3.4-GGUF")
 
-        // Slash encoded as %2F; dots and dashes preserved.
+        // The owner/name slash stays raw: that is HF's canonical path form,
+        // and the %2F-encoded variant is rejected with HTTP 400 (verified
+        // live 2026-12-14, see plan header). Dots and dashes preserved.
         let urls = MockHFRepoFileURLProtocol.recordedURLs(contains: "Stheno")
         let url = try #require(urls.last)
         #expect(url.absoluteString ==
-                "https://huggingface.co/api/models/bartowski%2FLlama-3.1-8B-Stheno-v3.4-GGUF/tree/main")
+                "https://huggingface.co/api/models/bartowski/Llama-3.1-8B-Stheno-v3.4-GGUF/tree/main")
     }
 
     @Test func throwsNotFoundOn404() async {
