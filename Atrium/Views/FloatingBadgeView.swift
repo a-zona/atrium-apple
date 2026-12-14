@@ -2,7 +2,9 @@ import SwiftUI
 
 struct FloatingBadgeView: View {
     @State private var deviceInfo: DeviceInfo?
+    @State private var cpuUsage: Double?
     private let deviceInfoService = DeviceInfoService()
+    private let cpuMonitor = CPUUsageMonitor()
 
     var body: some View {
         VStack {
@@ -13,7 +15,7 @@ struct FloatingBadgeView: View {
                     Button {
                         // TODO: Scroll to Device Info section
                     } label: {
-                        Text("RAM \(formatGB(info.ramUsed))/\(formatGB(info.ramTotal)) GB")
+                        Text(badgeText(for: info))
                             .font(.caption)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -23,7 +25,7 @@ struct FloatingBadgeView: View {
                 }
             }
             .padding(.horizontal)
-            .padding(.top, 8)
+            .padding(.top, 52)
 
             Spacer()
         }
@@ -31,9 +33,18 @@ struct FloatingBadgeView: View {
             // Update every 5 seconds
             while !Task.isCancelled {
                 deviceInfo = deviceInfoService.getDeviceInfo()
+                cpuUsage = cpuMonitor.usage()
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
         }
+    }
+
+    private func badgeText(for info: DeviceInfo) -> String {
+        var text = "RAM \(formatGB(info.ramUsed))/\(formatGB(info.ramTotal)) GB"
+        if let cpuUsage {
+            text += " · CPU \(Int((cpuUsage * 100).rounded()))%"
+        }
+        return text
     }
 
     private func formatGB(_ bytes: Int64) -> String {
