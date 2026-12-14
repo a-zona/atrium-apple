@@ -39,4 +39,24 @@ struct FitGraderTests {
         // Grading is RAM-driven; simulator flag must not crash grading
         #expect(FitGrader.grade(entry: entry(sizeBytes: 100_000_000), profile: p) == .great)
     }
+
+    // MARK: file-size grading (search results without catalog KV metadata)
+
+    @Test func fileGradingGreatBelowFortyFivePercent() {
+        // required = 2.0 GB file + 0.25 GB overhead + 0.512 GB nominal KV = 2.762 GB
+        // <= 45% of 8 GB (3.6 GB)
+        #expect(FitGrader.grade(fileSizeBytes: 2_000_000_000, profile: profile(ram: 8_000_000_000)) == .great)
+    }
+
+    @Test func fileGradingUsableBelowSeventyFivePercent() {
+        // required = 3.762 GB: > 3.6 GB (45%) and <= 6.0 GB (75%)
+        #expect(FitGrader.grade(fileSizeBytes: 3_000_000_000, profile: profile(ram: 8_000_000_000)) == .usable)
+    }
+
+    @Test func fileGradingNotRecommendedAboveSeventyFivePercent() {
+        // required = 6.762 GB > 6.0 GB (75%)
+        if case .notRecommended = FitGrader.grade(fileSizeBytes: 6_000_000_000, profile: profile(ram: 8_000_000_000)) {} else {
+            #expect(Bool(false), "6 GB file must be notRecommended")
+        }
+    }
 }
