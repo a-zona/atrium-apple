@@ -1,6 +1,9 @@
 name: Atrium
 options:
-  bundleIdPrefix: com.atrium
+  # Stable bundle-ID namespace. This lives here (not set by hand in Xcode) so
+  # `xcodegen generate` always reproduces it — a manual Xcode change gets
+  # overwritten on every regeneration. App => com.a-zona.productivity.Atrium.
+  bundleIdPrefix: com.a-zona.productivity
   deploymentTarget:
     iOS: "26.0"
   xcodeVersion: "26.0"
