@@ -15,8 +15,7 @@ struct DeviceInfoServiceTests {
         #expect(info.cpuType != "Unknown", "CPU type should resolve to a brand string or hw.machine on simulator and device")
         #expect(info.coreCount > 0)
         #expect(info.ramTotal > 0)
-        #expect(info.ramUsed >= 0)
-        #expect(info.ramUsed <= info.ramTotal, "Process footprint cannot exceed physical RAM")
+        #expect(info.ramAvailable <= info.ramTotal, "Available memory cannot exceed physical RAM")
         #expect(info.diskFree > 0)
         #expect(info.diskTotal > 0)
 
@@ -25,7 +24,7 @@ struct DeviceInfoServiceTests {
 
         // Values are reported in bytes; a sane device stays under the ceiling.
         #expect(info.ramTotal < Self.plausibleByteLimit)
-        #expect(info.ramUsed < Self.plausibleByteLimit)
+        #expect(info.ramAvailable < Self.plausibleByteLimit)
         #expect(info.diskFree < Self.plausibleByteLimit)
         #expect(info.diskTotal < Self.plausibleByteLimit)
     }
@@ -48,5 +47,16 @@ struct DeviceInfoServiceTests {
         if let gpu = info.gpuName {
             #expect(!gpu.isEmpty)
         }
+    }
+
+    @Test func deviceInfoRamAvailableIsSane() {
+        let info = DeviceInfoService().getDeviceInfo()
+        #if targetEnvironment(simulator)
+        // os_proc_available_memory() reports 0 on the simulator (no jetsam limit
+        // there); positive headroom is a device behavior, confirmed in the device pass.
+        #expect(info.ramAvailable >= 0)
+        #else
+        #expect(info.ramAvailable > 0)
+        #endif
     }
 }
