@@ -40,7 +40,7 @@ struct FloatingBadgeView: View {
     }
 
     private func badgeText(for info: DeviceInfo) -> String {
-        var text = "RAM \(formatGB(info.ramUsed))/\(formatGB(info.ramTotal)) GB"
+        var text = "RAM \(formatGB(info.ramAvailable)) GB avail"
         if let cpuUsage {
             text += " · CPU \(Int((cpuUsage * 100).rounded()))%"
         }
