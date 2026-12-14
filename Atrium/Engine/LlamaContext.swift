@@ -10,7 +10,7 @@ enum LlamaEngineError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .modelLoadFailed(let path): return "Could not load model at \(path)"
-        case .contextInitFailed: return "Could not initialize the llama context"
+        case .contextInitFailed: return "Couldn't initialize this model — it may be too large for the memory available to Atrium. Try a smaller quantization (e.g. Q3 or lower)."
         case .chatTemplateFailed: return "Could not apply the model's chat template"
         case .generationFailed(let reason): return "Generation failed: \(reason)"
         }

@@ -16,6 +16,14 @@ struct LlamaEngineTests {
         #expect(caught is LlamaEngineError)
     }
 
+    @Test func contextInitErrorHintsAtMemory() {
+        // The out-of-memory failure that motivated this surfaces as contextInitFailed;
+        // the message must point at memory / a smaller quantization, not the bare
+        // "could not initialize" string.
+        let description = LlamaEngineError.contextInitFailed.errorDescription
+        #expect(description?.lowercased().contains("memory") == true)
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["ATRIUM_TEST_MODEL"] != nil))
     func integrationGeneratesAndStops() async throws {
         let path = try #require(ProcessInfo.processInfo.environment["ATRIUM_TEST_MODEL"])
