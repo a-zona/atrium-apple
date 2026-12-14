@@ -22,9 +22,14 @@ final class DrawerViewModel {
     }
 
     private func refreshTags() {
-        allTags = (try? modelContext.fetch(
-            FetchDescriptor<Tag>(sortBy: [SortDescriptor(\.name)])
-        )) ?? []
+        do {
+            allTags = try modelContext.fetch(
+                FetchDescriptor<Tag>(sortBy: [SortDescriptor(\.name)])
+            )
+        } catch {
+            logger.error("tag fetch failed: \(error, privacy: .public)")
+            allTags = []
+        }
     }
 
     func filteredChats() -> [Chat] {
