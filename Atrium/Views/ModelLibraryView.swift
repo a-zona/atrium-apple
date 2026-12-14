@@ -107,6 +107,9 @@ struct ModelLibraryView: View {
                         LabeledContent("CPU") {
                             Text(info.cpuType)
                         }
+                        if let gpuName = info.gpuName {
+                            LabeledContent("GPU") { Text(gpuName) }
+                        }
                         LabeledContent("Cores") {
                             Text(String(info.coreCount))
                         }

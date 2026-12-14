@@ -1,9 +1,13 @@
 import Foundation
 import Darwin
+import Metal
 
 /// A snapshot of device hardware info gathered by `DeviceInfoService`.
 struct DeviceInfo: Sendable {
     let cpuType: String
+    /// Metal device name (e.g. "Apple A18 Pro GPU"); nil when no Metal device
+    /// is enumerable. NPU/ANE intentionally absent — no public iOS API.
+    let gpuName: String?
     let coreCount: Int
     let ramTotal: Int64  // bytes
     let ramUsed: Int64   // bytes
@@ -17,6 +21,7 @@ struct DeviceInfo: Sendable {
 struct DeviceInfoService: Sendable {
     func getDeviceInfo() -> DeviceInfo {
         let cpuType = getCpuType()
+        let gpuName = getGPUName()
         let coreCount = ProcessInfo.processInfo.activeProcessorCount
         let ramTotal = Int64(ProcessInfo.processInfo.physicalMemory)
         let ramUsed = getRamUsed()
@@ -24,6 +29,7 @@ struct DeviceInfoService: Sendable {
 
         return DeviceInfo(
             cpuType: cpuType,
+            gpuName: gpuName,
             coreCount: coreCount,
             ramTotal: ramTotal,
             ramUsed: ramUsed,
@@ -46,6 +52,10 @@ struct DeviceInfoService: Sendable {
             return chipName(for: machine)
         }
         return "Unknown"
+    }
+
+    private func getGPUName() -> String? {
+        MTLCopyAllDevices().first?.name
     }
 
     /// Hardware identifier (`hw.machine`) to marketing chip name table,
