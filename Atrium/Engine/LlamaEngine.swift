@@ -91,6 +91,14 @@ final class ContextCache: @unchecked Sendable {
         self.path = engine.modelURL.path
         return context
     }
+
+    /// The cached context, but ONLY on a path match — never creates or loads
+    /// a context. Stats queries must not force a model load (nil = no model
+    /// loaded for this engine's path).
+    func cachedContext(for engine: LlamaEngine) -> LlamaContext? {
+        lock.lock(); defer { lock.unlock() }
+        return path == engine.modelURL.path ? context : nil
+    }
 }
 
 /// Real-inference implementation of Plan 1's LanguageModelEngine protocol
@@ -111,6 +119,13 @@ struct LlamaEngine: LanguageModelEngine {
         self.contextLength = contextLength
         self.maxTokens = maxTokens
         self.temperature = temperature
+    }
+
+    /// Stats never force a model load: nil unless this engine's model is the
+    /// one currently cached.
+    func contextUsage() async -> ContextUsage? {
+        guard let context = Self.contextCache.cachedContext(for: self) else { return nil }
+        return await context.usage()
     }
 
     func generate(request: ChatRequest) -> AsyncThrowingStream<String, any Error> {

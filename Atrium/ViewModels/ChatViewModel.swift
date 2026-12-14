@@ -15,6 +15,13 @@ final class ChatViewModel {
     private(set) var isGenerating = false
     var streamingText: String = ""
     var lastError: String?
+    /// Tokens per second over the current/last generation. Not reset in
+    /// send(): the last value persists until the next generation publishes
+    /// (a fresh chat gets a fresh VM via .id(), so nothing leaks across chats).
+    private(set) var generationSpeed: Double?
+    /// Latest engine-reported context occupancy, published throttled during
+    /// generation and finally on completion/cancellation.
+    private(set) var contextUsage: ContextUsage?
 
     private var generationTask: Task<Void, Never>?
 
@@ -66,24 +73,53 @@ final class ChatViewModel {
             systemPrompt: chat.systemPrompt,
             history: messages.map { ChatTurn(role: $0.role, content: $0.content) }
         )
+        let start = Date()
+        var pieceCount = 0
+        var lastPublish = Date()
         do {
             for try await token in engine.generate(request: request) {
                 if Task.isCancelled { break }
+                // Count ENGINE pieces (pre-filter): the unit is what the
+                // engine yielded, including pieces that are pure special
+                // tokens.
+                pieceCount += 1
+                let now = Date()
+                if now.timeIntervalSince(lastPublish) >= 0.5 {
+                    lastPublish = now
+                    publishSpeed(start: start, pieceCount: pieceCount)
+                    contextUsage = await engine.contextUsage()
+                }
                 let cleaned = filterSpecialTokens(from: token)
                 if !cleaned.isEmpty {
                     streamingText += cleaned
                 }
             }
             persistAssistantResponse()
+            publishSpeed(start: start, pieceCount: pieceCount)
+            contextUsage = await engine.contextUsage()
         } catch is CancellationError {
             // User pressed stop: persist whatever streamed so far (spec §5.4).
             // AsyncThrowingStream may throw CancellationError on consumer
             // cancellation instead of finishing normally — handle both.
             persistAssistantResponse()
+            // Both paths that persist partial output publish final stats.
+            publishSpeed(start: start, pieceCount: pieceCount)
+            contextUsage = await engine.contextUsage()
         } catch {
+            // Error path leaves stats untouched — the error banner is the
+            // user's signal.
             lastError = error.localizedDescription
             streamingText = ""
         }
+    }
+
+    /// Synchronous stats publish: tokens/sec since generation started. Zero
+    /// pieces (or an implausibly short window) leaves the speed nil.
+    private func publishSpeed(start: Date, pieceCount: Int) {
+        guard pieceCount > 0 else { return }
+        let seconds = Date().timeIntervalSince(start)
+        guard seconds > 0.001 else { return }
+        generationSpeed = Double(pieceCount) / seconds
     }
 
     /// Strips common special/control tokens that models leak into generated
