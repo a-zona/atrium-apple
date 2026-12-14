@@ -198,7 +198,14 @@ actor LlamaContext {
         let capacity = utf8Count + (addBOS ? 1 : 0) + 1
         let tokens = UnsafeMutablePointer<llama_token>.allocate(capacity: capacity)
         defer { tokens.deallocate() }
-        let count = llama_tokenize(vocab, text, Int32(utf8Count), tokens, Int32(capacity), addBOS, false)
+        // parse_special MUST be true: `text` is an already-templated chat prompt
+        // whose <|im_start|>/<|im_end|> markers are special tokens. With
+        // parse_special=false they tokenize as ordinary subword fragments, so the
+        // model never sees the chat structure — it echoes the template instead of
+        // answering, and the end-of-token never fires (generation runs to the cap).
+        // The raw-completion example this was adapted from passes false because it
+        // has no template; chat templating requires true.
+        let count = llama_tokenize(vocab, text, Int32(utf8Count), tokens, Int32(capacity), addBOS, true)
         guard count > 0 else { return [] }
         return UnsafeBufferPointer(start: tokens, count: Int(count)).map { $0 }
     }
