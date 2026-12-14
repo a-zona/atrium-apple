@@ -9,6 +9,9 @@ struct ModelLibraryView: View {
     // "No results found" flashing during the debounce window (or any gap)
     // before a search starts.
     @State private var hasSearchedCurrentQuery = false
+    /// Search result whose repo the user tapped; drives the navigation to the
+    /// quantization browser (`.navigationDestination(item:)` below).
+    @State private var selectedRepo: HuggingFaceSearchResult?
     @Environment(\.dismiss) private var dismiss
 
     init(viewModel: ModelLibraryViewModel) {
@@ -183,25 +186,44 @@ struct ModelLibraryView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .navigationDestination(item: $selectedRepo) { result in
+                RepoQuantizationsView(viewModel: viewModel, repo: result)
+            }
         }
     }
 
     @ViewBuilder
     private func searchResultRow(_ result: HuggingFaceSearchResult) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(result.id).font(.body)
-                    Text("\(result.author) · \(result.downloads) downloads · \(result.lastModified)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    // TODO: Add fit badge based on GGUF file sizes
+        let badges = CapabilityBadges.badges(pipelineTag: result.pipelineTag, tags: result.tags)
+        Button {
+            selectedRepo = result
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(result.id).font(.body)
+                        Text("\(result.author) · \(result.downloads) downloads · \(result.lastModified)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if !badges.isEmpty {
+                            HStack(spacing: 4) {
+                                ForEach(badges, id: \.self) { badge in
+                                    Text(badge)
+                                        .font(.caption2)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color(.systemGray5), in: Capsule())
+                                }
+                            }
+                        }
+                    }
+                    Spacer()
                 }
-                Spacer()
-                // TODO: Add download button
             }
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 4)
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -283,14 +305,7 @@ struct ModelLibraryView: View {
 
     @ViewBuilder
     private func fitBadge(_ entry: CatalogEntry) -> some View {
-        switch viewModel.fit(for: entry) {
-        case .great:
-            Label("Runs great", systemImage: "checkmark.circle.fill").font(.caption2).foregroundStyle(.green)
-        case .usable:
-            Label("Usable", systemImage: "exclamationmark.circle.fill").font(.caption2).foregroundStyle(.orange)
-        case .notRecommended(let reason):
-            Label(reason, systemImage: "xmark.circle.fill").font(.caption2).foregroundStyle(.red)
-        }
+        DeviceFitBadge(fit: viewModel.fit(for: entry))
     }
 
     @ViewBuilder
@@ -311,5 +326,23 @@ struct ModelLibraryView: View {
         if case .failed = state { return true }
         if case .cancelled = state { return true }
         return false
+    }
+}
+
+/// Device-fit badge shared by the library catalog rows and the quantization
+/// browser: three cases (Runs great / Usable / reason) with the same labels,
+/// icons, colors, and fonts the catalog rows have always used.
+struct DeviceFitBadge: View {
+    let fit: DeviceFit
+
+    var body: some View {
+        switch fit {
+        case .great:
+            Label("Runs great", systemImage: "checkmark.circle.fill").font(.caption2).foregroundStyle(.green)
+        case .usable:
+            Label("Usable", systemImage: "exclamationmark.circle.fill").font(.caption2).foregroundStyle(.orange)
+        case .notRecommended(let reason):
+            Label(reason, systemImage: "xmark.circle.fill").font(.caption2).foregroundStyle(.red)
+        }
     }
 }
