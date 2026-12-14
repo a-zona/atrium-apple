@@ -10,6 +10,7 @@ struct QuantizationLabelTests {
         ("model-f16.gguf", "f16"),
         ("model-BF16.gguf", "BF16"),
         ("subdir/model-Q8_0.gguf", "Q8_0"), // path tolerated
+        ("Qwen4-7B.gguf", "Qwen4-7B"),      // "Qwen4" is a name, not a label: stem fallback
         ("weights.gguf", "weights"),        // stem fallback
         ("README", "README"),               // no extension, no match
     ])

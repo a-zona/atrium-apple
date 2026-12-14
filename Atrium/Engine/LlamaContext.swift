@@ -64,7 +64,7 @@ actor LlamaContext {
 
         let nThreads = max(1, min(8, ProcessInfo.processInfo.processorCount - 2))
         var ctxParams = llama_context_default_params()
-        ctxParams.n_ctx = UInt32(nCtx)
+        ctxParams.n_ctx = UInt32(self.nCtx)
         ctxParams.n_threads = Int32(nThreads)
         ctxParams.n_threads_batch = Int32(nThreads)
 

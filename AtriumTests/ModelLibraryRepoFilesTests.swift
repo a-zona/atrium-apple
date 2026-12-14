@@ -16,10 +16,40 @@ import Foundation
 
 // MARK: - Mock transport
 
+// One-shot gate for the late-completion race test: while armed for a repo
+// marker, the matching request blocks its URLSession delegate thread until
+// the test releases it (semaphore-blocking is the traditional URLProtocol
+// mocking technique; the test drives release from the main actor, so the
+// block can never deadlock the test itself).
+private final class ResponseGate: @unchecked Sendable {
+    private let semaphore = DispatchSemaphore(value: 0)
+    func wait() { semaphore.wait() }
+    func release() { semaphore.signal() }
+}
+
 // Routes on the repo ID embedded in the request path. A local fixture (not
 // HFRepoFileServiceTests' shared mock) because this suite needs its own tree
 // shape: b.gguf/a.gguf/c.gguf/README.md with distinct sizes.
 private final class MockRepoTreeURLProtocol: URLProtocol {
+    private static let gateLock = NSLock()
+    nonisolated(unsafe) private static var armedGates: [(marker: String, gate: ResponseGate)] = []
+
+    /// Arms a gate: requests whose URL contains `marker` will block until the
+    /// returned gate is released. Unarmed requests are unaffected.
+    static func armGate(marker: String) -> ResponseGate {
+        let gate = ResponseGate()
+        gateLock.lock()
+        armedGates.append((marker, gate))
+        gateLock.unlock()
+        return gate
+    }
+
+    private static func gate(for url: URL) -> ResponseGate? {
+        gateLock.lock()
+        defer { gateLock.unlock() }
+        return armedGates.first { url.absoluteString.contains($0.marker) }?.gate
+    }
+
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
@@ -28,6 +58,7 @@ private final class MockRepoTreeURLProtocol: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.badURL))
             return
         }
+        Self.gate(for: url)?.wait()
         if url.absoluteString.contains("notfound") {
             respond(url: url, status: 404, data: Data())
         } else {
@@ -143,6 +174,37 @@ struct ModelLibraryRepoFilesTests {
         vm.closeRepoFiles()
 
         #expect(vm.repoFiles == nil)
+        #expect(vm.repoFilesError == nil)
+        #expect(vm.isLoadingRepoFiles == false)
+    }
+
+    // Late-completion race (final review fix 1): the retry path runs
+    // openRepoFiles in a detached Task, so its completion can land after the
+    // browser was closed. The VM's generation token must make that stale
+    // write a no-op instead of resurrecting the closed state.
+    @Test func closeDuringInflightFetchDiscardsLateCompletion() async throws {
+        let (vm, dir) = try makeVM()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let gate = MockRepoTreeURLProtocol.armGate(marker: "racerepo")
+        let openTask = Task { await vm.openRepoFiles(repoID: "racerepo") }
+        // Let openRepoFiles reach its in-flight await (the task inherits the
+        // main actor, so one yield runs it up to the suspension point).
+        await Task { }.value
+        #expect(vm.isLoadingRepoFiles == true) // precondition: fetch in flight
+
+        vm.closeRepoFiles()
+        gate.release()
+        await openTask.value
+
+        // The late completion must not write stale state over the close.
+        #expect(vm.repoFiles == nil)
+        #expect(vm.repoFilesError == nil)
+        #expect(vm.isLoadingRepoFiles == false)
+
+        // A fresh open still works after the raced fetch.
+        await vm.openRepoFiles(repoID: "sortedrepo")
+        #expect(vm.repoFiles?.count == 4)
         #expect(vm.repoFilesError == nil)
         #expect(vm.isLoadingRepoFiles == false)
     }

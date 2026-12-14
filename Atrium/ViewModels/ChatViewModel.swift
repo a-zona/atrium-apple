@@ -73,9 +73,11 @@ final class ChatViewModel {
             systemPrompt: chat.systemPrompt,
             history: messages.map { ChatTurn(role: $0.role, content: $0.content) }
         )
-        let start = Date()
+        // Monotonic timing (spec decision 9): wall-clock Date can jump with
+        // NTP corrections or user changes; ContinuousClock can't.
+        let start = ContinuousClock().now
         var pieceCount = 0
-        var lastPublish = Date()
+        var lastPublish = start
         do {
             for try await token in engine.generate(request: request) {
                 if Task.isCancelled { break }
@@ -83,8 +85,8 @@ final class ChatViewModel {
                 // engine yielded, including pieces that are pure special
                 // tokens.
                 pieceCount += 1
-                let now = Date()
-                if now.timeIntervalSince(lastPublish) >= 0.5 {
+                let now = ContinuousClock().now
+                if now - lastPublish >= .seconds(0.5) {
                     lastPublish = now
                     publishSpeed(start: start, pieceCount: pieceCount)
                     contextUsage = await engine.contextUsage()
@@ -113,11 +115,14 @@ final class ChatViewModel {
         }
     }
 
-    /// Synchronous stats publish: tokens/sec since generation started. Zero
-    /// pieces (or an implausibly short window) leaves the speed nil.
-    private func publishSpeed(start: Date, pieceCount: Int) {
+    /// Synchronous stats publish: tokens/sec since generation started,
+    /// measured on the monotonic ContinuousClock. Zero pieces (or an
+    /// implausibly short window) leaves the speed nil.
+    private func publishSpeed(start: ContinuousClock.Instant, pieceCount: Int) {
         guard pieceCount > 0 else { return }
-        let seconds = Date().timeIntervalSince(start)
+        let elapsed = ContinuousClock().now - start
+        let seconds = Double(elapsed.components.seconds)
+            + Double(elapsed.components.attoseconds) / 1e18
         guard seconds > 0.001 else { return }
         generationSpeed = Double(pieceCount) / seconds
     }

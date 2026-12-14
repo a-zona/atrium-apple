@@ -184,4 +184,24 @@ struct HFRepoFileServiceTests {
             Issue.record("Unexpected error type: \(error)")
         }
     }
+
+    // Sibling precedent: HuggingFaceSearchClientTests'
+    // searchErrorsHaveLocalizedDescriptions. Every case must carry a
+    // user-facing description; the generic bridged message must never leak.
+    @Test func repoFileErrorsHaveLocalizedDescriptions() {
+        let errors: [HFRepoFileService.RepoFileError] = [
+            .invalidURL,
+            .networkError(URLError(.notConnectedToInternet)),
+            .networkError(URLError(.timedOut)),
+            .notFound,
+            .badServerResponse(500),
+            .parsingError
+        ]
+        for error in errors {
+            let description = error.localizedDescription
+            #expect(!description.isEmpty)
+            // The generic bridged message must never leak to the UI.
+            #expect(!description.contains("The operation couldn't be completed"))
+        }
+    }
 }
