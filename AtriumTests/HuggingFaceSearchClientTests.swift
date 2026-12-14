@@ -95,7 +95,11 @@ private func makeMockClient() -> HuggingFaceSearchClient {
 struct HuggingFaceSearchClientTests {
     @Test func searchReturnsResults() async throws {
         let client = makeMockClient()
-        let results = try await client.search(query: "Qwen4", sort: .downloads, limit: 10)
+        // Unique marker: the shared recorded-request log also receives
+        // "Qwen4" queries from ModelLibrarySearchTests (at limit=20), so a
+        // plain "Qwen4" filter could pick up another suite's request and make
+        // the limit assertion below flaky.
+        let results = try await client.search(query: "Qwen4-returns-results", sort: .downloads, limit: 10)
         #expect(!results.isEmpty)
         #expect(results[0].id.contains("Qwen4"))
 
@@ -113,7 +117,7 @@ struct HuggingFaceSearchClientTests {
         #expect(result.siblings[1].size == nil)
 
         // The request must carry the sort and limit we asked for.
-        let requests = MockHuggingFaceURLProtocol.requests(forMarker: "Qwen4")
+        let requests = MockHuggingFaceURLProtocol.requests(forMarker: "Qwen4-returns-results")
         let query = try #require(requests.last?.url).query ?? ""
         #expect(query.contains("sort=downloads"))
         #expect(query.contains("limit=10"))

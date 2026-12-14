@@ -10,7 +10,7 @@ struct InstalledModel: Codable, Identifiable, Sendable {
     /// Path relative to the registry's modelsDirectory.
     var localPath: String
     var installedAt: Date
-    /// "catalog" or "byo"
+    /// "catalog", "byo", or "huggingface" (search-result downloads)
     var source: String
     var catalogID: String?
     var contextLength: Int

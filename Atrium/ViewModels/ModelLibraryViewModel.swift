@@ -273,23 +273,41 @@ final class ModelLibraryViewModel {
     /// User-facing failure message for the last file-tree fetch; nil on success.
     private(set) var repoFilesError: String?
 
+    /// Bumped by every `openRepoFiles` and `closeRepoFiles` call. A fetch
+    /// captures its generation at entry and re-checks it before each
+    /// post-await write, so a completion that lands after the browser was
+    /// closed (or superseded by a newer open) can't write stale state — the
+    /// "Try again" retry runs in a detached Task and outlives view dismissal.
+    /// Race-free because the VM is @MainActor: state writes never interleave
+    /// with the check.
+    private var repoFilesGeneration = 0
+
     /// Loads the repository's file tree. Resets all browsing state first so a
     /// failed retry can't show stale files.
     func openRepoFiles(repoID: String) async {
+        let generation = repoFilesGeneration + 1
+        repoFilesGeneration = generation
         isLoadingRepoFiles = true
         repoFilesError = nil
         repoFiles = nil
         do {
-            repoFiles = try await repoFileService.files(repoID: repoID)
+            let files = try await repoFileService.files(repoID: repoID)
+            guard generation == repoFilesGeneration else { return }
+            repoFiles = files
+            isLoadingRepoFiles = false
         } catch {
+            guard generation == repoFilesGeneration else { return }
             repoFiles = nil
             repoFilesError = error.localizedDescription
+            isLoadingRepoFiles = false
         }
-        isLoadingRepoFiles = false
     }
 
     /// Clears browsing state; the repo-files view calls this when it goes away.
+    /// Bumps the generation so any in-flight fetch's late completion is
+    /// discarded instead of resurrecting this state.
     func closeRepoFiles() {
+        repoFilesGeneration += 1
         repoFiles = nil
         repoFilesError = nil
         isLoadingRepoFiles = false
