@@ -141,6 +141,21 @@ struct ChatTranscriptView: View {
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
+                if vm.isGenerating || vm.generationSpeed != nil || vm.contextUsage != nil {
+                    HStack(spacing: 8) {
+                        if let usage = vm.contextUsage {
+                            Text("ctx \(usage.usedTokens)/\(usage.maxTokens)")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        if let speed = vm.generationSpeed {
+                            Text(String(format: "%.1f tok/s", speed))
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 2)
+                }
                 if let error = vm.lastError {
                     HStack(spacing: 8) {
                         Text(error)

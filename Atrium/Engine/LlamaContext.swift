@@ -42,9 +42,12 @@ actor LlamaContext {
     private(set) var promptProcessFailed = false
     var nLen: Int32
     private var nCur: Int32 = 0
+    /// Total context capacity (prompt + generation), stored for stats.
+    private let nCtx: Int32
 
     init(modelURL: URL, maxTokens: Int32, nCtx: Int32) throws {
         self.nLen = maxTokens
+        self.nCtx = nCtx
         LlamaBackend.ensureInitialized()
 
         var modelParams = llama_model_default_params()
@@ -170,6 +173,13 @@ actor LlamaContext {
         isDone = false
         nCur = 0
         llama_memory_clear(llama_get_memory(context), true)
+    }
+
+    /// Live context occupancy for the stats strip. `nCur` is maintained by
+    /// `completionLoop` (incremented per accepted generated token), so this
+    /// reflects the current generation, not just the prompt.
+    func usage() -> ContextUsage {
+        ContextUsage(usedTokens: Int(nCur), maxTokens: Int(nCtx))
     }
 
     // MARK: - Private helpers (adapted in behavior from the example)
