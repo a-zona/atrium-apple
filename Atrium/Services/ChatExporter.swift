@@ -10,15 +10,22 @@ enum ChatExporter {
 
     struct ExportedChat: Codable {
         let title: String
+        /// Display name of the model that produced this chat (nil when unknown,
+        /// e.g. an export taken before a model was selected).
+        let model: String?
         let messages: [ExportedMessage]
     }
 
-    static func markdown(for chat: Chat, calendar: Calendar = .current) -> String {
+    static func markdown(for chat: Chat, modelName: String? = nil, calendar: Calendar = .current) -> String {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         formatter.calendar = calendar
         var lines = ["# \(chat.title)", ""]
+        if let modelName, !modelName.isEmpty {
+            lines.append("*Model: \(modelName)*")
+            lines.append("")
+        }
         for message in chat.messages.sorted(by: { $0.createdAt < $1.createdAt }) {
             let speaker = message.role == .user ? "You" : "Atrium"
             lines.append("**\(speaker)** · \(formatter.string(from: message.createdAt))")
@@ -29,9 +36,10 @@ enum ChatExporter {
         return lines.joined(separator: "\n")
     }
 
-    static func jsonData(for chat: Chat) throws -> Data {
+    static func jsonData(for chat: Chat, modelName: String? = nil) throws -> Data {
         let exported = ExportedChat(
             title: chat.title,
+            model: modelName,
             messages: chat.messages
                 .sorted { $0.createdAt < $1.createdAt }
                 .map { ExportedMessage(role: $0.role.rawValue, content: $0.content, date: $0.createdAt) }
