@@ -22,6 +22,15 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # iPad must support all orientations: the UIRequiresFullScreen opt-out from
+        # iPad multitasking / dynamic resizing is deprecated (iPadOS 26, TN3192), so
+        # a universal app declares full orientation support for iPad instead. iPhone
+        # keeps the three above (no all-orientations requirement on iPhone).
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: "Atrium records audio on your device for voice dictation. Audio never leaves your device."
     dependencies:
       - framework: ./Vendors/llama.xcframework
