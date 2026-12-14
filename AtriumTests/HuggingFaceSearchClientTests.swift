@@ -191,6 +191,25 @@ struct HuggingFaceSearchClientTests {
         #expect(results[0].id == "meta-llama/Meta-Llama-3-8B-Instruct")
     }
 
+    @Test func parseReadsPipelineTag() throws {
+        let json = """
+        [{
+          "id": "meta-llama/Meta-Llama-3-8B-Instruct",
+          "pipeline_tag": "text-generation",
+          "siblings": []
+        }, {
+          "id": "stabilityai/sd-turbo",
+          "siblings": []
+        }]
+        """
+        let data = json.data(using: .utf8)!
+        let results = try HuggingFaceSearchClient.parse(models: data)
+
+        #expect(results.count == 2)
+        #expect(results[0].pipelineTag == "text-generation")
+        #expect(results[1].pipelineTag == nil)
+    }
+
     @Test func searchErrorsHaveLocalizedDescriptions() {
         let errors: [HuggingFaceSearchClient.SearchError] = [
             .invalidURL,

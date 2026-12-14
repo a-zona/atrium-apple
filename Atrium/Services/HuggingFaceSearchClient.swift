@@ -1,16 +1,17 @@
 import Foundation
 
 /// A model returned by the HuggingFace `/api/models` search endpoint.
-struct HuggingFaceSearchResult: Identifiable, Sendable {
+struct HuggingFaceSearchResult: Identifiable, Sendable, Hashable {
     let id: String  // model id (e.g., "unsloth/Qwen4-7B-Chat-GGUF")
     let author: String
     let downloads: Int
     let likes: Int
+    let pipelineTag: String?  // HF task tag, e.g. "text-generation"; absent on older payloads
     let lastModified: String  // ISO 8601 date string
     let tags: [String]  // includes quantization info
     let siblings: [Sibling]  // files in the repo
 
-    struct Sibling: Sendable {
+    struct Sibling: Sendable, Hashable {
         let filename: String
         let size: Int64?  // bytes, may be nil for large files
     }
@@ -125,6 +126,7 @@ struct HuggingFaceSearchClient: Sendable {
                 author: object["author"] as? String ?? "",
                 downloads: object["downloads"] as? Int ?? 0,
                 likes: object["likes"] as? Int ?? 0,
+                pipelineTag: object["pipeline_tag"] as? String,
                 lastModified: object["lastModified"] as? String ?? "",
                 tags: object["tags"] as? [String] ?? [],
                 siblings: parseSiblings(object["siblings"])
