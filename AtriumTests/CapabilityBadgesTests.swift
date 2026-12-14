@@ -23,9 +23,12 @@ struct CapabilityBadgesTests {
                 == ["Image generation", "GGUF", "Vision"])
     }
 
-    @Test func deduplicatesTagAlreadyCoveredByPipelineBadge() {
-        #expect(CapabilityBadges.badges(pipelineTag: "text-generation", tags: ["text-generation"])
-                == ["Text generation"])
+    @Test func deduplicatesChipCollidingWithHumanizedPipelineBadge() {
+        // "vision" is not in the pipeline dictionary, so it humanizes to the
+        // "Vision" badge; the tag ["vision"] also yields a Vision chip. Without
+        // the dedup guard the result would be ["Vision", "Vision"].
+        #expect(CapabilityBadges.badges(pipelineTag: "vision", tags: ["vision"])
+                == ["Vision"])
     }
 
     @Test func returnsEmptyWithoutAnySignal() {
