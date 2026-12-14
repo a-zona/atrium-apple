@@ -14,6 +14,10 @@ final class ChatViewModel {
     var draft: String = ""
     private(set) var isGenerating = false
     var streamingText: String = ""
+    /// Raw engine output for the current generation. The displayed streamingText
+    /// is derived from it (think-block + special-token filtering) so a special
+    /// token split across pieces is caught once the accumulation reassembles it.
+    private var rawStreamText = ""
     var lastError: String?
     /// Tokens per second over the current/last generation. Not reset in
     /// send(): the last value persists until the next generation publishes
@@ -41,6 +45,7 @@ final class ChatViewModel {
         draft = ""
         lastError = nil
         streamingText = ""
+        rawStreamText = ""
         ChatRepository.appendMessage(role: .user, content: text, to: chat, in: modelContext)
         isGenerating = true
         let task = Task { await runGeneration() }
@@ -58,6 +63,7 @@ final class ChatViewModel {
         guard !isGenerating else { return }
         lastError = nil
         streamingText = ""
+        rawStreamText = ""
         isGenerating = true
         let task = Task { await runGeneration() }
         generationTask = task
@@ -91,10 +97,8 @@ final class ChatViewModel {
                     publishSpeed(start: start, pieceCount: pieceCount)
                     contextUsage = await engine.contextUsage()
                 }
-                let cleaned = filterSpecialTokens(from: token)
-                if !cleaned.isEmpty {
-                    streamingText += cleaned
-                }
+                rawStreamText += token
+                streamingText = filterSpecialTokens(from: AssistantTextFilter.filter(rawStreamText))
             }
             persistAssistantResponse()
             publishSpeed(start: start, pieceCount: pieceCount)
