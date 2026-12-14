@@ -42,4 +42,11 @@ struct DeviceInfoServiceTests {
         // Unknown identifiers should fall back to the identifier itself
         #expect(service.chipName(for: "iPhone99,99") == "iPhone99,99")
     }
+
+    @Test func deviceInfoGPUNameIsNilOrNonEmpty() {
+        let info = DeviceInfoService().getDeviceInfo()
+        if let gpu = info.gpuName {
+            #expect(!gpu.isEmpty)
+        }
+    }
 }
