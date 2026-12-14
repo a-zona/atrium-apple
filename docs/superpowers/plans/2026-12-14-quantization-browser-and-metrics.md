@@ -192,7 +192,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 | `"image-text-to-text"` | `["vision"]` | `["Multimodal", "Vision"]` |
 | `nil` | `["audio", "tool-use"]` | `["Audio", "Tools"]` |
 | `"text-to-image"` | `["gguf", "vision", "audio", "tool"]` | `["Image generation", "GGUF", "Vision"]` (cap 3) |
-| `"text-generation"` | `["text-generation"]` | `["Text generation"]` (dedup) |
+| `"vision"` | `["vision"]` | `["Vision"]` (dedup — humanized pipeline badge collides with the Vision chip; the original "text-generation" row was vacuous: that tag matches no chip needle, so the guard never fired) |
 | `nil` | `[]` | `[]` |
 | `"unknown-pipeline-xyz"` | `[]` | `["Unknown pipeline xyz"]` (humanize fallback) |
 
