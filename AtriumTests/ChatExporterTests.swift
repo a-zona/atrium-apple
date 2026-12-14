@@ -62,4 +62,22 @@ struct ChatExporterTests {
         let md = ChatExporter.markdown(for: chat, modelName: "Qwen3 4B Instruct")
         #expect(md.contains("Qwen3 4B Instruct"))
     }
+
+    @Test @MainActor func jsonAttributesEachReplyToItsModel() throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        chat.title = "Multi-model"
+        ChatRepository.appendMessage(role: .user, content: "q", to: chat, in: context)
+        ChatRepository.appendMessage(role: .assistant, content: "a", to: chat, in: context, modelName: "Model X")
+
+        let data = try ChatExporter.jsonData(for: chat)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode(ChatExporter.ExportedChat.self, from: data)
+        let userMsg = decoded.messages.first { $0.role == "user" }
+        let assistantMsg = decoded.messages.first { $0.role == "assistant" }
+        #expect(userMsg?.model == nil)
+        #expect(assistantMsg?.model == "Model X")
+    }
 }
