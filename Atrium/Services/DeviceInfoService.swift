@@ -11,6 +11,7 @@ struct DeviceInfo: Sendable {
     let gpuName: String?
     let coreCount: Int
     let ramTotal: Int64  // bytes
+    let ramUsed: Int64  // bytes — this process's phys_footprint (what the badge shows as "used")
     let ramAvailable: Int64  // bytes this process may still allocate before jetsam
     let diskFree: Int64  // bytes
     let diskTotal: Int64 // bytes
@@ -25,6 +26,7 @@ struct DeviceInfoService: Sendable {
         let gpuName = getGPUName()
         let coreCount = ProcessInfo.processInfo.activeProcessorCount
         let ramTotal = Int64(ProcessInfo.processInfo.physicalMemory)
+        let ramUsed = getRamUsed()
         let ramAvailable = getRamAvailable()
         let (diskFree, diskTotal) = getDiskSpace()
 
@@ -33,6 +35,7 @@ struct DeviceInfoService: Sendable {
             gpuName: gpuName,
             coreCount: coreCount,
             ramTotal: ramTotal,
+            ramUsed: ramUsed,
             ramAvailable: ramAvailable,
             diskFree: diskFree,
             diskTotal: diskTotal
@@ -111,6 +114,21 @@ struct DeviceInfoService: Sendable {
     /// unlike phys_footprint/physicalMemory which says nothing about headroom.
     private func getRamAvailable() -> Int64 {
         Int64(os_proc_available_memory())
+    }
+
+    /// This process's current memory footprint (`phys_footprint`) — the figure
+    /// the RAM badge shows as "used". Distinct from headroom: the footprint is
+    /// what Atrium occupies right now, not what's left before jetsam.
+    private func getRamUsed() -> Int64 {
+        var taskInfo = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &taskInfo) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return 0 }
+        return Int64(taskInfo.phys_footprint)
     }
 
     private func getDiskSpace() -> (free: Int64, total: Int64) {
