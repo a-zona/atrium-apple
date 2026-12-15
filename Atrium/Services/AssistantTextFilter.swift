@@ -1,25 +1,38 @@
 import Foundation
 
-/// Strips Qwen3 "thinking" blocks from generated assistant text.
+/// Strips "thinking" / reasoning blocks from generated assistant text.
 ///
-/// A Qwen3 model can wrap reasoning in a pair of special-token markers (and may
-/// emit an empty block). When that happens the markers and any reasoning leak
-/// into the visible reply. `filter(_:)` removes the whole block — both markers
-/// and the content between them — including an unterminated trailing block (the
-/// close marker has not arrived yet mid-stream).
+/// Reasoning-tuned models can wrap their chain-of-thought in marker tags before
+/// the visible answer; left in place, the markers and the reasoning leak into
+/// the reply. `filter(_:)` removes the whole block — markers and content —
+/// including an unterminated trailing block (the close marker has not arrived
+/// yet mid-stream).
 ///
-/// The markers are assembled from single characters so the literal special-token
-/// form is never a contiguous string in this source (tooling mangles it on
-/// write). They are the Qwen3 thinking delimiters; if a model variant uses
-/// different ones, change `thinkName` / `thinkCloseName` only.
+/// Two delimiter families are recognized:
+///   • the Qwen3 special-token form — angle bracket, pipe, "think", pipe, angle
+///     bracket (and the "/think" closing variant). These are assembled from
+///     single-character constants below so the literal sequence is never a
+///     contiguous string in this source, which the editing tooling strips.
+///   • the plain angle-bracket form — "think" / "/think" — which the Qwen3.5
+///     GGUF builds observed in the field actually emit even though the
+///     special-token form is the documented one.
 enum AssistantTextFilter {
-    private static let angleOpen = "<" + "|"
-    private static let angleClose = "|" + ">"
-    private static let thinkName = "think"
-    private static let thinkCloseName = "/think"
+    private static let lt = "<"
+    private static let gt = ">"
+    private static let pipe = "|"
+    private static let slash = "/"
 
-    static let thinkOpen = angleOpen + thinkName + angleClose
-    static let thinkClose = angleOpen + thinkCloseName + angleClose
+    /// Qwen3 special-token delimiters.
+    static let thinkOpen = lt + pipe + "think" + pipe + gt
+    static let thinkClose = lt + pipe + slash + "think" + pipe + gt
+    /// Plain angle-bracket delimiters.
+    static let plainThinkOpen = lt + "think" + gt
+    static let plainThinkClose = lt + slash + "think" + gt
+
+    /// All open / close delimiters. No opener is a prefix of another and no
+    /// closer is a prefix of another, so match order does not affect results.
+    static let thinkOpeners = [thinkOpen, plainThinkOpen]
+    static let thinkClosers = [thinkClose, plainThinkClose]
 
     /// Removes thinking blocks from `raw`, leaving all other text untouched.
     static func filter(_ raw: String) -> String {
@@ -28,18 +41,18 @@ enum AssistantTextFilter {
         var index = raw.startIndex
         while index < raw.endIndex {
             if inThink {
-                if raw[index...].hasPrefix(thinkClose) {
+                if let closer = thinkClosers.first(where: { raw[index...].hasPrefix($0) }) {
                     inThink = false
-                    index = raw.index(index, offsetBy: thinkClose.count)
+                    index = raw.index(index, offsetBy: closer.count)
                 } else {
                     // Inside the block: drop this character. If the close marker
                     // never arrives the loop simply ends with everything after
                     // the open marker suppressed.
                     index = raw.index(after: index)
                 }
-            } else if raw[index...].hasPrefix(thinkOpen) {
+            } else if let opener = thinkOpeners.first(where: { raw[index...].hasPrefix($0) }) {
                 inThink = true
-                index = raw.index(index, offsetBy: thinkOpen.count)
+                index = raw.index(index, offsetBy: opener.count)
             } else {
                 result.append(raw[index])
                 index = raw.index(after: index)
