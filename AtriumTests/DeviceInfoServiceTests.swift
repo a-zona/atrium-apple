@@ -59,4 +59,12 @@ struct DeviceInfoServiceTests {
         #expect(info.ramAvailable > 0)
         #endif
     }
+
+    @Test func deviceInfoRamUsedIsSane() {
+        // phys_footprint is the process's own memory; it is always present
+        // (simulator included) and can never exceed physical RAM.
+        let info = DeviceInfoService().getDeviceInfo()
+        #expect(info.ramUsed >= 0)
+        #expect(info.ramUsed <= info.ramTotal, "Footprint cannot exceed physical RAM")
+    }
 }
