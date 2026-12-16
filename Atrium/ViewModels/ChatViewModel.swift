@@ -206,7 +206,8 @@ final class ChatViewModel {
 
         // Run the summary inside the cancellable generation task so Stop can
         // abort an in-flight /compact (F3). The task captures only Sendable
-        // data (the request + a result box); the summary comes back via the box.
+        // data — self (a @MainActor class), the request, and the result box; the
+        // summary comes back via the box.
         let box = SummaryBox()
         let task = Task { box.value = await self.generateSummary(request: request) }
         generationTask = task
@@ -226,11 +227,14 @@ final class ChatViewModel {
             modelContext.delete(message)
         }
         chat.updatedAt = .now
+        // No rollback on save failure (deliberate — review F8): the older Messages
+        // are already deleted from the context and can't be easily resurrected, and
+        // the divergence self-heals — the next successful save (e.g. appending the
+        // next message) persists the pending compaction. Surfacing the error is the
+        // improvement over the old silent `try?`.
         do {
             try modelContext.save()
         } catch {
-            // F8: surface a failed save instead of swallowing it — the chat looks
-            // compacted in memory but isn't persisted.
             lastError = "Compaction couldn't be saved: \(error.localizedDescription)"
         }
     }
