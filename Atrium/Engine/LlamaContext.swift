@@ -97,13 +97,19 @@ actor LlamaContext {
         return decode(cString: cTemplate)
     }
 
-    func completionInit(text: String, temperature: Float) {
+    func completionInit(text: String, params: SamplerParams) {
         LlamaBackend.ensureInitialized()
         if let sampling { llama_sampler_free(sampling) }
         let sparams = llama_sampler_chain_default_params()
         let chain = llama_sampler_chain_init(sparams)
-        llama_sampler_chain_add(chain, llama_sampler_init_temp(temperature))
-        llama_sampler_chain_add(chain, llama_sampler_init_dist(1234))
+        // Chain order follows the vendored llama.cpp "Sample usage" (llama.h):
+        // top-k, top-p, temperature, then the final sampler. top-k <= 0 and
+        // top-p >= 1.0 are llama.cpp's "off" values, so the defaults reduce to
+        // today's temperature → dist behavior.
+        llama_sampler_chain_add(chain, llama_sampler_init_top_k(Int32(params.topK)))
+        llama_sampler_chain_add(chain, llama_sampler_init_top_p(Float(params.topP), 1))
+        llama_sampler_chain_add(chain, llama_sampler_init_temp(Float(params.temperature)))
+        llama_sampler_chain_add(chain, llama_sampler_init_dist(params.seed))
         sampling = chain
 
         isDone = false
