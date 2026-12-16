@@ -90,4 +90,16 @@ enum ChatRepository {
             logger.error("save failed: \(error, privacy: .public)")
         }
     }
+
+    /// Deletes every message in `chat` (the /clear command). The chat itself —
+    /// title, tag, persona — is kept; only the transcript is removed.
+    static func clearMessages(_ chat: Chat, in context: ModelContext) {
+        for message in chat.messages {
+            context.delete(message)
+        }
+        chat.updatedAt = .now
+        do { try context.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
+    }
 }

@@ -293,6 +293,46 @@ struct ChatTranscriptView: View {
         } message: {
             Text(transcriptionFailureCopy)
         }
+        // Slash-command presentation. Informational output (/status, /help) is
+        // a dismissible sheet; /clear is a destructive-confirmation alert; /copy
+        // flashes a brief toast. None of it touches the transcript.
+        .sheet(item: $vm.commandInfo) { info in
+            NavigationStack {
+                ScrollView {
+                    Text(info.body)
+                        .font(.body.monospaced())
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding()
+                }
+                .navigationTitle(info.title)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { vm.commandInfo = nil }
+                    }
+                }
+            }
+            .presentationDetents([.medium])
+        }
+        .alert("Delete all messages?", isPresented: $vm.confirmingClear) {
+            Button("Delete All", role: .destructive) {
+                ChatRepository.clearMessages(chat, in: modelContext)
+                vm.confirmingClear = false
+            }
+            Button("Cancel", role: .cancel) { vm.confirmingClear = false }
+        } message: {
+            Text("This removes every message in this chat. It cannot be undone.")
+        }
+        .overlay(alignment: .bottom) {
+            if vm.copiedFeedback {
+                Text("Copied")
+                    .font(.caption)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.bottom, 90)
+                    .transition(.opacity)
+            }
+        }
     }
 
     // MARK: Dictation failure surfacing (spec §6.3)
