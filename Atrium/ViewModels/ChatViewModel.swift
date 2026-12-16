@@ -238,7 +238,11 @@ final class ChatViewModel {
             lastError = error.localizedDescription
             return nil
         }
-        return summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The summary is injected into every later system prompt, so run it
+        // through the same filter pipeline as assistant replies — a think block
+        // or leaked special token must not be persisted into it.
+        let cleaned = filterSpecialTokens(from: AssistantTextFilter.filter(summary))
+        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func stop() {

@@ -186,4 +186,21 @@ struct SlashCommandDispatchTests {
         #expect(vm.messages.count == 4)
         #expect(chat.compactedSummary == nil)
     }
+
+    @Test func clearMessagesAlsoClearsCompactedSummary() throws {
+        // Final-review F1: /clear must reset the compaction summary too, or a
+        // stale summary keeps getting injected into the system context of an
+        // emptied chat (and the "compacted" indicator lingers over nothing).
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        ChatRepository.appendMessage(role: .user, content: "hi", to: chat, in: context)
+        chat.compactedSummary = "STALE SUMMARY"
+        try context.save()
+
+        ChatRepository.clearMessages(chat, in: context)
+
+        #expect(chat.compactedSummary == nil)
+        #expect(chat.messages.isEmpty)
+    }
 }
