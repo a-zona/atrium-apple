@@ -60,10 +60,16 @@ struct ModelRegistryTests {
         var model = sample(id: "p1")
         model.temperature = 0.3
         model.maxTokens = 512
+        model.topK = 50
+        model.topP = 0.9
+        model.seed = 42
         try registry.register(model)
         let loaded = try registry.list().first { $0.id == "p1" }
         #expect(loaded?.temperature == 0.3)
         #expect(loaded?.maxTokens == 512)
+        #expect(loaded?.topK == 50)
+        #expect(loaded?.topP == 0.9)
+        #expect(loaded?.seed == 42)
 
         // Migration (Review Focus 4): a registry entry written before these
         // fields existed — no temperature/maxTokens keys — decodes to nil,
@@ -80,5 +86,8 @@ struct ModelRegistryTests {
         let decoded = try decoder.decode([InstalledModel].self, from: data)
         #expect(decoded.first?.temperature == nil)
         #expect(decoded.first?.maxTokens == nil)
+        #expect(decoded.first?.topK == nil)
+        #expect(decoded.first?.topP == nil)
+        #expect(decoded.first?.seed == nil)
     }
 }

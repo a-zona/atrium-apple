@@ -40,7 +40,10 @@ struct EngineProvider: Sendable {
                 ?? ModelRegistry.defaultDirectory.appendingPathComponent(model.localPath),
             contextLength: model.contextLength,
             maxTokens: model.maxTokens ?? 1024,
-            temperature: model.temperature ?? 0.7
+            temperature: model.temperature ?? 0.7,
+            topK: model.topK ?? 0,
+            topP: model.topP ?? 1.0,
+            seed: model.seed ?? 1234
         )
     }
 }
