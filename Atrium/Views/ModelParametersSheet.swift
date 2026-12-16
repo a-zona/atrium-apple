@@ -2,8 +2,9 @@ import SwiftUI
 
 /// Edits a model's per-model generation parameters (temperature, max tokens,
 /// context length). On Save it persists to the shared registry, resets the
-/// engine's cached context so the next generation reloads with the new
-/// parameters, and calls `onSaved` so the chat rebuilds its view model with a
+/// engine's cached context when a reload-affecting parameter changed (context
+/// length or max tokens — a temperature-only change is picked up per
+/// generation), and calls `onSaved` so the chat rebuilds its view model with a
 /// freshly-resolved engine (the composer draft is dropped — the same accepted
 /// behavior as switching models; history lives in SwiftData and is kept).
 struct ModelParametersSheet: View {
@@ -14,6 +15,9 @@ struct ModelParametersSheet: View {
     @State private var temperature: Double
     @State private var maxTokens: Double
     @State private var contextLength: Double
+    /// Set when the registry write fails; the sheet stays open so the user
+    /// isn't shown stale parameters as if they had saved.
+    @State private var saveError: String?
 
     init(model: InstalledModel, onSaved: @escaping () -> Void) {
         self.model = model
@@ -63,6 +67,16 @@ struct ModelParametersSheet: View {
                     Button("Save") { save() }
                 }
             }
+            .onChange(of: contextLength) { _, newValue in
+                // Keep max tokens within the context length as it changes, so
+                // the steppers never present an unusable combination.
+                if maxTokens > newValue { maxTokens = newValue }
+            }
+            .alert("Save Failed", isPresented: .constant(saveError != nil)) {
+                Button("OK", role: .cancel) { saveError = nil }
+            } message: {
+                Text(saveError ?? "")
+            }
         }
     }
 
@@ -81,15 +95,31 @@ struct ModelParametersSheet: View {
 
     private func save() {
         var updated = model
+        let newContextLength = Int(contextLength)
+        // A completion can't usefully run past the physical context, so clamp
+        // max tokens to the context length.
+        let newMaxTokens = min(Int(maxTokens), newContextLength)
         updated.temperature = temperature
-        updated.maxTokens = Int(maxTokens)
-        updated.contextLength = Int(contextLength)
-        // Persist through the same registry the engine resolves from, so the
-        // rebuilt view model picks the new parameters up.
-        try? AppServices.shared.engineProvider.registry.register(updated)
-        // Context length / max tokens are fixed at context creation — drop the
-        // cached context so the next generation reloads with them.
-        LlamaEngine.resetContextCache()
+        updated.maxTokens = newMaxTokens
+        updated.contextLength = newContextLength
+
+        do {
+            try AppServices.shared.engineProvider.registry.register(updated)
+        } catch {
+            // Surface the failure and keep the sheet open — never dismiss as if
+            // the change stuck when the registry write failed.
+            saveError = "Couldn't save these parameters: \(error.localizedDescription)"
+            return
+        }
+
+        // Only a context-length or max-tokens change needs a reload (both are
+        // fixed at context creation). A temperature-only change is read per
+        // generation, so skip the reload for it.
+        let limitsChanged = newContextLength != model.contextLength
+            || newMaxTokens != (model.maxTokens ?? 1024)
+        if limitsChanged {
+            LlamaEngine.resetContextCache()
+        }
         dismiss()
         onSaved()
     }

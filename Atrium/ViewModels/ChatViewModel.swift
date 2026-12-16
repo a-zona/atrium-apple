@@ -33,8 +33,11 @@ final class ChatViewModel {
     var commandInfo: CommandInfo?
     /// True while the /clear confirmation alert is up.
     var confirmingClear = false
-    /// Brief "Copied" confirmation after /copy; auto-clears after a moment.
-    var copiedFeedback = false
+    /// Transient one-line feedback from a command (e.g. "Copied", "Nothing to
+    /// copy"). nil hides the toast. A new message cancels any pending clear so
+    /// rapid commands don't wipe each other out early.
+    var commandFeedback: String?
+    private var feedbackClearTask: Task<Void, Never>?
     /// Tokens per second over the current/last generation. Not reset in
     /// send(): the last value persists until the next generation publishes
     /// (a fresh chat gets a fresh VM via .id(), so nothing leaks across chats).
@@ -93,7 +96,7 @@ final class ChatViewModel {
     }
 
     /// Dispatches a parsed slash command. Informational output is staged for
-    /// presentation (commandInfo / confirmingClear / copiedFeedback); it is
+    /// presentation (commandInfo / confirmingClear / commandFeedback); it is
     /// never appended to the transcript or sent to the model (Review Focus 3).
     private func handle(_ command: SlashCommand) async {
         switch command {
@@ -108,6 +111,10 @@ final class ChatViewModel {
         case .clear:
             confirmingClear = true
         case .retry:
+            guard !messages.isEmpty else {
+                showCommandFeedback("Nothing to retry")
+                return
+            }
             await retryLast()
         case .copy:
             copyLastAssistantReply()
@@ -129,15 +136,28 @@ final class ChatViewModel {
         commandInfo = CommandInfo(title: "Status", body: lines.joined(separator: "\n"))
     }
 
-    /// Copies the most recent assistant reply to the pasteboard and flashes a
-    /// brief confirmation.
+    /// Copies the most recent assistant reply to the pasteboard. Flashes a
+    /// confirmation, or — when there is no assistant reply yet — notes that
+    /// there was nothing to copy (never a silent no-op).
     private func copyLastAssistantReply() {
-        guard let last = messages.last(where: { $0.role == .assistant }) else { return }
+        guard let last = messages.last(where: { $0.role == .assistant }) else {
+            showCommandFeedback("Nothing to copy")
+            return
+        }
         UIPasteboard.general.string = last.content
-        copiedFeedback = true
-        Task { @MainActor in
+        showCommandFeedback("Copied")
+    }
+
+    /// Shows a transient one-line command toast, auto-clearing after a moment.
+    /// Cancels any pending clear first, so a rapid second command isn't wiped
+    /// out early by the first command's timer.
+    private func showCommandFeedback(_ message: String) {
+        commandFeedback = message
+        feedbackClearTask?.cancel()
+        feedbackClearTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            copiedFeedback = false
+            guard !Task.isCancelled else { return }
+            commandFeedback = nil
         }
     }
 

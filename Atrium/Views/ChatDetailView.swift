@@ -362,8 +362,8 @@ struct ChatTranscriptView: View {
             Text("This removes every message in this chat. It cannot be undone.")
         }
         .overlay(alignment: .bottom) {
-            if vm.copiedFeedback {
-                Text("Copied")
+            if let feedback = vm.commandFeedback {
+                Text(feedback)
                     .font(.caption)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -372,6 +372,7 @@ struct ChatTranscriptView: View {
                     .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: vm.commandFeedback)
     }
 
     // MARK: Dictation failure surfacing (spec §6.3)

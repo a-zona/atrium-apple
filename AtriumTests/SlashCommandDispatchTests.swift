@@ -96,4 +96,57 @@ struct SlashCommandDispatchTests {
         #expect(UIPasteboard.general.string == lastAssistant)
         #expect(chat.messages.count == 2) // /copy persisted nothing new
     }
+
+    @Test func retryOnEmptyChatIsNoOp() async throws {
+        // F3: /retry with nothing to retry must not fabricate an assistant
+        // reply from an empty history — and must tell the user, not vanish.
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        let vm = makeVM(chat, context)
+
+        vm.draft = "/retry"
+        await vm.send()
+
+        #expect(chat.messages.isEmpty)
+        #expect(vm.commandFeedback != nil)
+        #expect(vm.isGenerating == false)
+    }
+
+    @Test func retryWithHistoryRunsGeneration() async throws {
+        // F9: /retry dispatch coverage — with history it re-runs generation
+        // (appending a fresh assistant turn), it is not the no-op path.
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        var engine = MockLanguageModelEngine(tokenDelayNanoseconds: 0)
+        engine.response = "reply"
+        let vm = ChatViewModel(chat: chat, modelContext: context, engine: engine)
+
+        vm.draft = "hello"
+        await vm.send()
+        #expect(vm.messages.count == 2) // user + assistant
+
+        vm.draft = "/retry"
+        await vm.send()
+
+        #expect(vm.messages.count == 3)
+        #expect(vm.messages.last?.role == .assistant)
+        #expect(vm.commandFeedback == nil) // not the "nothing to retry" path
+    }
+
+    @Test func copyWithNoAssistantReplyShowsFeedback() async throws {
+        // F4: /copy with nothing to copy must give feedback, not silently vanish.
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        let vm = makeVM(chat, context)
+        UIPasteboard.general.string = "untouched"
+
+        vm.draft = "/copy"
+        await vm.send()
+
+        #expect(UIPasteboard.general.string == "untouched") // nothing copied
+        #expect(vm.commandFeedback != nil)                  // feedback shown
+    }
 }
