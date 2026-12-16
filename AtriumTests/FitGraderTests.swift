@@ -40,7 +40,7 @@ struct FitGraderTests {
         #expect(FitGrader.grade(entry: entry(sizeBytes: 100_000_000), profile: p) == .great)
     }
 
-    @Test func deviceProfileGradesAgainstTotalPhysicalMemory() {
+    @Test func deviceProfileSourcesPhysicalMemory() {
         // #20: recommendations grade against TOTAL device RAM (a stable hardware
         // fact), not per-process available memory (which fluctuates with other
         // apps' usage). Pins the provider's memory source.

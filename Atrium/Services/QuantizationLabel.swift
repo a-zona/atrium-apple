@@ -22,7 +22,7 @@ enum QuantizationLabel {
         // The F16/F32/BF16 pattern matches inside "mmproj-BF16" and would drop
         // the prefix, mislabeling the projector as a quant (#21) — return the stem.
         if stem.lowercased().hasPrefix("mmproj-") {
-            return stem.isEmpty ? filename : stem
+            return stem
         }
         let range = NSRange(name.startIndex..., in: name)
         if let match = pattern.firstMatch(in: name, options: [], range: range),

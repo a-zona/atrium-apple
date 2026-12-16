@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 struct DeviceProfile: Sendable {
     /// Total physical RAM — the stable basis for fit grading / recommendations
