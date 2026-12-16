@@ -12,6 +12,45 @@ struct ComposerBar: View {
     let dictation: DictationViewModel
 
     var body: some View {
+        VStack(spacing: 6) {
+            if SlashCommand.showsCommandPopup(for: draft) {
+                commandPopup
+            }
+            composerRow
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+    }
+
+    /// The "/" autocomplete popup (#24): commands whose invocation the current
+    /// draft prefixes, each with its one-line description. Tapping one fills the
+    /// draft with its invocation (the user still presses send).
+    private var commandPopup: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(SlashCommand.matchingCommands(for: draft), id: \.self) { command in
+                Button {
+                    draft = command.invocation
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(command.invocation)
+                            .font(.subheadline).fontWeight(.semibold)
+                        Text(command.summary)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .background(Color(.systemGray6), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12).stroke(Color(.systemGray4), lineWidth: 0.5)
+        )
+    }
+
+    private var composerRow: some View {
         HStack(spacing: 8) {
             TextField("Message…", text: $draft, axis: .vertical)
                 .lineLimit(1...5)
@@ -89,8 +128,6 @@ struct ComposerBar: View {
                 )
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
     }
 }
 

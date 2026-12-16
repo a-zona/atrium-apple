@@ -167,14 +167,26 @@ struct ChatTranscriptView: View {
                         .buttonStyle(.plain)
                     }
                     ForEach(vm.messages) { message in
-                        MessageBubble(
-                            role: message.role,
-                            content: message.content,
-                            onCopy: { UIPasteboard.general.string = message.content },
-                            onResend: message.role == .user
-                                ? { Task { await vm.resend(message.content) } }
-                                : nil
-                        )
+                        VStack(spacing: 2) {
+                            MessageBubble(
+                                role: message.role,
+                                content: message.content,
+                                onCopy: { UIPasteboard.general.string = message.content },
+                                onResend: message.role == .user
+                                    ? { Task { await vm.resend(message.content) } }
+                                    : nil
+                            )
+                            if message.role == .assistant,
+                               let caption = MessageBubble.statsCaption(generationSeconds: message.generationSeconds,
+                                                                       tokenCount: message.tokenCount) {
+                                HStack {
+                                    Text(caption)
+                                        .font(.caption2).foregroundStyle(.secondary)
+                                    Spacer(minLength: 40)
+                                }
+                                .padding(.horizontal, 12)
+                            }
+                        }
                         .id(message.id)
                     }
                     if vm.isGenerating {

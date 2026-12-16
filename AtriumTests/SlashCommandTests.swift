@@ -32,4 +32,20 @@ struct SlashCommandTests {
             #expect(!command.summary.isEmpty)
         }
     }
+
+    @Test func matchingCommandsFiltersByDraftPrefix() {
+        // #24: the "/" popup lists the commands the current draft prefixes.
+        #expect(SlashCommand.matchingCommands(for: "/").count == SlashCommand.allCases.count)
+        #expect(SlashCommand.matchingCommands(for: "/st").map(\.rawValue) == ["status"])
+        #expect(SlashCommand.matchingCommands(for: "/c").map(\.rawValue).sorted() == ["clear", "compact", "copy"])
+        #expect(SlashCommand.matchingCommands(for: "hello").isEmpty)   // no leading slash
+        #expect(SlashCommand.matchingCommands(for: "/zzz").isEmpty)    // prefix matches nothing
+    }
+
+    @Test func showsCommandPopupHidesForCompleteCommand() {
+        #expect(SlashCommand.showsCommandPopup(for: "/"))        // bare slash → show all
+        #expect(SlashCommand.showsCommandPopup(for: "/st"))      // partial → show
+        #expect(!SlashCommand.showsCommandPopup(for: "/status")) // complete command → hide
+        #expect(!SlashCommand.showsCommandPopup(for: "hello"))   // not a command → hide
+    }
 }

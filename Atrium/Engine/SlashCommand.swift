@@ -42,3 +42,21 @@ enum SlashCommand: String, CaseIterable, Sendable {
         return SlashCommand(rawValue: name)
     }
 }
+
+extension SlashCommand {
+    /// Commands whose invocation starts with `draft` (case-insensitive), when
+    /// `draft` begins with "/". Empty otherwise. Powers the composer's "/"
+    /// autocomplete popup (#24). Lives on the enum — not the View — so it stays
+    /// nonisolated and trivially testable.
+    static func matchingCommands(for draft: String) -> [SlashCommand] {
+        guard draft.hasPrefix("/") else { return [] }
+        let query = draft.lowercased()
+        return SlashCommand.allCases.filter { $0.invocation.lowercased().hasPrefix(query) }
+    }
+
+    /// Show the popup when there are matches and the draft isn't already a
+    /// complete command — so it hides once "/status" is fully typed. (#24)
+    static func showsCommandPopup(for draft: String) -> Bool {
+        !matchingCommands(for: draft).isEmpty && SlashCommand.parse(draft) == nil
+    }
+}

@@ -72,4 +72,31 @@ struct ChatViewModelStatsTests {
         #expect(vm.contextUsage == nil)
         #expect(vm.generationSpeed != nil)
     }
+
+    @Test func assistantReplyPersistsGenerationStats() async throws {
+        // #23: each assistant reply records how long generation took and how
+        // many pieces (the token approximation) it produced.
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        let vm = ChatViewModel(chat: chat, modelContext: context, engine: StubStatsEngine()) // 5 pieces
+
+        vm.draft = "hi"
+        await vm.send()
+
+        let assistant = try #require(vm.messages.last(where: { $0.role == .assistant }))
+        #expect(assistant.tokenCount == 5)
+        // #require (not a force-unwrap): a nil here fails the test gracefully
+        // instead of crashing the process and taking every suite down with it.
+        let seconds = try #require(assistant.generationSeconds)
+        #expect(seconds > 0)
+    }
+
+    @Test func statsCaptionFormatsOrReturnsNil() {
+        #expect(MessageBubble.statsCaption(generationSeconds: 4.0, tokenCount: 40) == "4.0s · 10.0 tok/s · 40 tokens")
+        #expect(MessageBubble.statsCaption(generationSeconds: nil, tokenCount: 40) == nil)
+        #expect(MessageBubble.statsCaption(generationSeconds: 4.0, tokenCount: nil) == nil)
+        #expect(MessageBubble.statsCaption(generationSeconds: 0, tokenCount: 40) == nil)
+        #expect(MessageBubble.statsCaption(generationSeconds: 4.0, tokenCount: 0) == nil)
+    }
 }
