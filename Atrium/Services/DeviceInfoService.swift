@@ -10,11 +10,32 @@ struct DeviceInfo: Sendable {
     /// is enumerable. NPU/ANE intentionally absent — no public iOS API.
     let gpuName: String?
     let coreCount: Int
-    let ramTotal: Int64  // bytes
-    let ramUsed: Int64  // bytes — this process's phys_footprint (what the badge shows as "used")
+    let ramTotal: Int64  // bytes — physical RAM (the system-wide total)
+    /// System-wide memory in use (bytes), from the Mach host VM statistics —
+    /// the whole device's occupied memory, not this app's footprint. This is
+    /// what the badge reports.
+    let systemRamUsed: Int64
     let ramAvailable: Int64  // bytes this process may still allocate before jetsam
     let diskFree: Int64  // bytes
     let diskTotal: Int64 // bytes
+}
+
+/// Pure system-wide memory math, split from the Mach calls so the computation
+/// is unit-testable with fixtures (the `host_statistics64` probe itself is
+/// platform-dependent).
+enum SystemMemoryMath {
+    /// System-wide memory in use (bytes) = physical total minus the free and
+    /// reclaimable (inactive) pages, converted at the host page size.
+    ///
+    /// What remains is active + wired + compressor storage. On unified-memory
+    /// Apple Silicon, wired includes GPU-resident memory — so a Metal-offloaded
+    /// model's weights show up here. Free and inactive (cache) pages are
+    /// excluded because they are reclaimable. Clamped at zero so unusual
+    /// accounting can never produce a negative "used".
+    static func usedBytes(totalBytes: Int64, freePages: Int64, inactivePages: Int64, pageSize: Int64) -> Int64 {
+        let reclaimable = (freePages + inactivePages) * pageSize
+        return max(0, totalBytes - reclaimable)
+    }
 }
 
 /// Gathers static-ish device info (CPU, cores, RAM, disk) for the device info
@@ -26,7 +47,7 @@ struct DeviceInfoService: Sendable {
         let gpuName = getGPUName()
         let coreCount = ProcessInfo.processInfo.activeProcessorCount
         let ramTotal = Int64(ProcessInfo.processInfo.physicalMemory)
-        let ramUsed = getRamUsed()
+        let systemRamUsed = getSystemRamUsed(totalBytes: ramTotal)
         let ramAvailable = getRamAvailable()
         let (diskFree, diskTotal) = getDiskSpace()
 
@@ -35,7 +56,7 @@ struct DeviceInfoService: Sendable {
             gpuName: gpuName,
             coreCount: coreCount,
             ramTotal: ramTotal,
-            ramUsed: ramUsed,
+            systemRamUsed: systemRamUsed,
             ramAvailable: ramAvailable,
             diskFree: diskFree,
             diskTotal: diskTotal
@@ -116,19 +137,28 @@ struct DeviceInfoService: Sendable {
         Int64(os_proc_available_memory())
     }
 
-    /// This process's current memory footprint (`phys_footprint`) — the figure
-    /// the RAM badge shows as "used". Distinct from headroom: the footprint is
-    /// what Atrium occupies right now, not what's left before jetsam.
-    private func getRamUsed() -> Int64 {
-        var taskInfo = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-        let result = withUnsafeMutablePointer(to: &taskInfo) {
+    /// System-wide memory in use (bytes), via the Mach host VM statistics —
+    /// the whole device's occupied memory, not this process's footprint. This
+    /// is what the RAM badge reports. `totalBytes` is physical RAM, the baseline
+    /// the free + inactive (reclaimable) pages are subtracted from.
+    private func getSystemRamUsed(totalBytes: Int64) -> Int64 {
+        var stats = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &stats) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
             }
         }
         guard result == KERN_SUCCESS else { return 0 }
-        return Int64(taskInfo.phys_footprint)
+        var pageSize: vm_size_t = 0
+        host_page_size(mach_host_self(), &pageSize)
+        guard pageSize > 0 else { return 0 }
+        return SystemMemoryMath.usedBytes(
+            totalBytes: totalBytes,
+            freePages: Int64(stats.free_count),
+            inactivePages: Int64(stats.inactive_count),
+            pageSize: Int64(pageSize)
+        )
     }
 
     private func getDiskSpace() -> (free: Int64, total: Int64) {
