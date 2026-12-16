@@ -172,6 +172,16 @@ struct HuggingFaceSearchClientTests {
         // `created` is rejected by the live HF API (HTTP 400); `createdAt` is the
         // parameter the API actually accepts.
         #expect(HuggingFaceSearchSort.created.rawValue == "createdAt")
+        #expect(HuggingFaceSearchSort.likes.rawValue == "likes")
+    }
+
+    @Test func searchSendsLikesSort() async throws {
+        // #22: the likes sort reaches the API as `sort=likes`.
+        let client = makeMockClient()
+        _ = try await client.search(query: "Qwen4-likes-sort", sort: .likes, limit: 5)
+        let requests = MockHuggingFaceURLProtocol.requests(forMarker: "Qwen4-likes-sort")
+        let query = try #require(requests.last?.url).query ?? ""
+        #expect(query.contains("sort=likes"))
     }
 
     @Test func parseUsesReadableModelId() throws {

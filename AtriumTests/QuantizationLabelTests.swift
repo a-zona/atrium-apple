@@ -13,6 +13,8 @@ struct QuantizationLabelTests {
         ("Qwen4-7B.gguf", "Qwen4-7B"),      // "Qwen4" is a name, not a label: stem fallback
         ("weights.gguf", "weights"),        // stem fallback
         ("README", "README"),               // no extension, no match
+        ("mmproj-BF16.gguf", "mmproj-BF16"),// vision projector, not a quant (#21): stem
+        ("mmproj-F32.gguf", "mmproj-F32"),
     ])
     func parseExtractsQuantizationLabel(filename: String, expected: String) {
         #expect(QuantizationLabel.parse(fromFilename: filename) == expected)

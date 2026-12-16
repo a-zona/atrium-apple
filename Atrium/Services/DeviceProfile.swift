@@ -2,7 +2,10 @@ import Foundation
 import os
 
 struct DeviceProfile: Sendable {
-    let availableRAMBytes: Int64
+    /// Total physical RAM — the stable basis for fit grading / recommendations
+    /// (#20). Per-process available memory (`os_proc_available_memory`) fluctuates
+    /// with other apps' usage and under-reports what fits on an idle device.
+    let totalRAMBytes: Int64
     let chipName: String
     let isSimulator: Bool
 }
@@ -12,7 +15,7 @@ struct DeviceProfile: Sendable {
 enum DeviceProfileProvider {
     static func current() -> DeviceProfile {
         DeviceProfile(
-            availableRAMBytes: Int64(os_proc_available_memory()),
+            totalRAMBytes: Int64(ProcessInfo.processInfo.physicalMemory),
             chipName: chipIdentifier(),
             isSimulator: isSimulator
         )

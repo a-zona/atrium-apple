@@ -17,12 +17,18 @@ enum QuantizationLabel {
 
     static func parse(fromFilename filename: String) -> String {
         let name = (filename as NSString).lastPathComponent
+        let stem = (name as NSString).deletingPathExtension
+        // `mmproj-*` files are multimodal vision projectors, not quantizations.
+        // The F16/F32/BF16 pattern matches inside "mmproj-BF16" and would drop
+        // the prefix, mislabeling the projector as a quant (#21) — return the stem.
+        if stem.lowercased().hasPrefix("mmproj-") {
+            return stem.isEmpty ? filename : stem
+        }
         let range = NSRange(name.startIndex..., in: name)
         if let match = pattern.firstMatch(in: name, options: [], range: range),
            let matched = Range(match.range, in: name) {
             return String(name[matched])
         }
-        let stem = (name as NSString).deletingPathExtension
         return stem.isEmpty ? filename : stem
     }
 }

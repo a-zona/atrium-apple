@@ -68,6 +68,7 @@ struct ModelLibraryView: View {
                     Section {
                         Picker("Sort by", selection: $viewModel.searchSort) {
                             Text("Most Downloads").tag(HuggingFaceSearchSort.downloads)
+                            Text("Most Likes").tag(HuggingFaceSearchSort.likes)
                             Text("Recently Updated").tag(HuggingFaceSearchSort.lastModified)
                             Text("Recently Published").tag(HuggingFaceSearchSort.created)
                         }
