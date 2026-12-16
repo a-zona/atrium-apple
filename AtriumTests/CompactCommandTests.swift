@@ -150,4 +150,22 @@ struct CompactCommandTests {
         #expect(ChatViewModel.systemContext(persona: "P", summary: nil) == "P")
         #expect(ChatViewModel.systemContext(persona: nil, summary: "S")?.contains("S") == true)
     }
+
+    @Test func compactSummaryStripsThinkBlock() async throws {
+        // Final-review F2: the summary is injected into every later system
+        // prompt, so it must go through the same filter pipeline as replies —
+        // a reasoning model's think block must not be persisted into it.
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        seed(6, in: chat, context)
+        let raw = "Real summary." + AssistantTextFilter.plainThinkOpen
+            + "hidden chain of thought" + AssistantTextFilter.plainThinkClose + " tail"
+        let engine = CapturingEngine(summary: raw, log: RequestLog())
+        let vm = ChatViewModel(chat: chat, modelContext: context, engine: engine)
+
+        await vm.compactConversation()
+
+        #expect(chat.compactedSummary == "Real summary. tail")
+    }
 }

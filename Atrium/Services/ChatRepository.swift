@@ -97,6 +97,9 @@ enum ChatRepository {
         for message in chat.messages {
             context.delete(message)
         }
+        // Reset the compaction summary too — a stale summary would otherwise
+        // keep getting injected into the system context of an emptied chat.
+        chat.compactedSummary = nil
         chat.updatedAt = .now
         do { try context.save() } catch {
             logger.error("save failed: \(error, privacy: .public)")
