@@ -43,6 +43,23 @@ final class ChatViewModel {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isGenerating else { return }
         draft = ""
+        await submit(text)
+    }
+
+    /// Re-sends `text` as a brand-new user turn (the transcript's "Send again"
+    /// action). Non-destructive: history is appended to, never rewritten. Does
+    /// not run slash-command parsing — it re-sends a message the user already
+    /// sent — and does not touch the composer draft.
+    func resend(_ text: String) async {
+        guard !isGenerating else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        await submit(trimmed)
+    }
+
+    /// Appends `text` as a user message and runs one generation cycle. The
+    /// shared body of `send()` and `resend()`.
+    private func submit(_ text: String) async {
         lastError = nil
         streamingText = ""
         rawStreamText = ""

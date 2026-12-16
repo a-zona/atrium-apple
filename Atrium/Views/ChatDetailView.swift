@@ -121,8 +121,15 @@ struct ChatTranscriptView: View {
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(vm.messages) { message in
-                        MessageBubble(role: message.role, content: message.content)
-                            .id(message.id)
+                        MessageBubble(
+                            role: message.role,
+                            content: message.content,
+                            onCopy: { UIPasteboard.general.string = message.content },
+                            onResend: message.role == .user
+                                ? { Task { await vm.resend(message.content) } }
+                                : nil
+                        )
+                        .id(message.id)
                     }
                     if vm.isGenerating {
                         MessageBubble(role: .assistant, content: vm.streamingText)
