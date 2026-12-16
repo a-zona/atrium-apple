@@ -48,7 +48,7 @@ struct ChatDetailView: View {
                     showPersona: $showPersona,
                     showPrivacy: $showPrivacy,
                     showModelLibrary: $showModelLibrary,
-                    onEngineParamsChanged: { rebuildChatViewModel() }
+                    onModelConfigChanged: { rebuildChatViewModel() }
                 )
             } else {
                 Color.clear.onAppear {
@@ -110,14 +110,13 @@ struct ChatTranscriptView: View {
     @Binding var showPersona: Bool
     @Binding var showPrivacy: Bool
     @Binding var showModelLibrary: Bool
-    /// Rebuilds the chat's view model after a parameter change so it resolves
-    /// an engine carrying the new values (the view model is owned by
-    /// ChatDetailView, which supplies this).
-    let onEngineParamsChanged: () -> Void
+    /// Rebuilds the chat's view model after model management (e.g. parameters
+    /// edited in Manage Models) so it resolves an engine carrying the new
+    /// values (the view model is owned by ChatDetailView, which supplies this).
+    let onModelConfigChanged: () -> Void
     @Environment(\.modelContext) private var modelContext
     @State private var exportItem: ExportFile?
     @State private var showModelPicker = false
-    @State private var showModelParameters = false
     @State private var showCompactSummary = false
 
     /// Writes chat.modelID through the context (picker selection), saving
@@ -134,14 +133,6 @@ struct ChatTranscriptView: View {
                 }
             }
         )
-    }
-
-    /// The model this chat resolves to (chat choice → app default), or nil for
-    /// the mock engine. Drives the "Model Parameters…" entry point.
-    private var currentModel: InstalledModel? {
-        let provider = AppServices.shared.engineProvider
-        guard let candidate = chat.modelID ?? provider.defaultModelID else { return nil }
-        return provider.installedModels().first { $0.id == candidate }
     }
 
     var body: some View {
@@ -257,13 +248,6 @@ struct ChatTranscriptView: View {
                     } label: {
                         Label("Persona…", systemImage: "person.crop.square")
                     }
-                    if currentModel != nil {
-                        Button {
-                            showModelParameters = true
-                        } label: {
-                            Label("Model Parameters…", systemImage: "slider.horizontal.3")
-                        }
-                    }
                     Button {
                         showPrivacy = true
                     } label: {
@@ -300,11 +284,6 @@ struct ChatTranscriptView: View {
                 .presentationDetents([.medium])
             }
         }
-        .sheet(isPresented: $showModelParameters) {
-            if let model = currentModel {
-                ModelParametersSheet(model: model, onSaved: onEngineParamsChanged)
-            }
-        }
         .sheet(isPresented: $showPrivacy) {
             PrivacyView()
         }
@@ -317,7 +296,10 @@ struct ChatTranscriptView: View {
             }
         }
         .sheet(isPresented: $showModelLibrary) {
-            ModelLibraryView(viewModel: ModelLibraryViewModel.makeDefault())
+            ModelLibraryView(
+                viewModel: ModelLibraryViewModel.makeDefault(),
+                onConfigChanged: onModelConfigChanged
+            )
         }
         // Spec §6.3 failure alerts. The three cases are mutually exclusive (one
         // `failure` enum), so three constant-driven `.alert`s suffice.

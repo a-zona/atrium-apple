@@ -13,9 +13,16 @@ struct ModelLibraryView: View {
     /// quantization browser (`.navigationDestination(item:)` below).
     @State private var selectedRepo: HuggingFaceSearchResult?
     @Environment(\.dismiss) private var dismiss
+    /// Installed model whose parameters are being edited (drives the params sheet).
+    @State private var paramsModel: InstalledModel?
+    /// Called after the user saves a model's parameters here, so an open chat
+    /// re-resolves its engine with the new values (#18). Nil when presented
+    /// outside a chat (e.g. from the chat list).
+    let onConfigChanged: (() -> Void)?
 
-    init(viewModel: ModelLibraryViewModel) {
+    init(viewModel: ModelLibraryViewModel, onConfigChanged: (() -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onConfigChanged = onConfigChanged
     }
 
     var body: some View {
@@ -129,9 +136,37 @@ struct ModelLibraryView: View {
                     ForEach(viewModel.installed) { model in
                         HStack {
                             VStack(alignment: .leading) {
-                                Text(model.displayName)
+                                HStack(spacing: 6) {
+                                    Text(model.displayName)
+                                    if viewModel.loadedModel?.id == model.id {
+                                        Text("Loaded")
+                                            .font(.caption2).fontWeight(.semibold)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
                                 Text("\(model.sizeBytes / 1_000_000) MB · \(model.source)")
                                     .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Menu {
+                                Button {
+                                    paramsModel = model
+                                } label: {
+                                    Label("Parameters…", systemImage: "slider.horizontal.3")
+                                }
+                                if viewModel.loadedModel?.id == model.id {
+                                    Button(role: .destructive) {
+                                        viewModel.unloadLoadedModel()
+                                    } label: {
+                                        Label("Unload", systemImage: "eject")
+                                    }
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -191,6 +226,12 @@ struct ModelLibraryView: View {
             }
             .navigationDestination(item: $selectedRepo) { result in
                 RepoQuantizationsView(viewModel: viewModel, repo: result)
+            }
+            .sheet(item: $paramsModel) { model in
+                ModelParametersSheet(model: model, onSaved: {
+                    viewModel.refresh()
+                    onConfigChanged?()
+                })
             }
         }
     }
