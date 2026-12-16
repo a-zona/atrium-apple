@@ -15,6 +15,10 @@ final class DictationViewModel {
 
     enum Failure: Equatable {
         case permissionDenied
+        /// Native dictation's speech-recognition authorization was denied —
+        /// distinct from the microphone so the alert names the right permission
+        /// and Settings pane (review I-3).
+        case speechPermissionDenied
         case sttModelMissing
         case transcriptionFailed(String)
     }
@@ -114,7 +118,7 @@ final class DictationViewModel {
             let speech = speechPermissionProvider.state == .notDetermined
                 ? await speechPermissionProvider.request()
                 : speechPermissionProvider.state
-            guard speech == .authorized else { failure = .permissionDenied; return }
+            guard speech == .authorized else { failure = .speechPermissionDenied; return }
         }
 
         let capturer = capturerFactory()

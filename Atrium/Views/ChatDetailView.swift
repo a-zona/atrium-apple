@@ -350,6 +350,17 @@ struct ChatTranscriptView: View {
         } message: {
             Text("Atrium records audio on your device for voice dictation. Audio never leaves your device. Microphone access is denied — enable it in Settings.")
         }
+        .alert("Speech Recognition Access", isPresented: .constant(dictation.failure == .speechPermissionDenied)) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+                dictation.dismissFailure()
+            }
+            Button("Not Now", role: .cancel) { dictation.dismissFailure() }
+        } message: {
+            Text("Atrium uses Apple's on-device speech recognition for native dictation. Speech Recognition access is denied — enable it in Settings, or switch the dictation engine back to Whisper.")
+        }
         .alert("Dictation Model Needed", isPresented: .constant(dictation.failure == .sttModelMissing)) {
             Button("Download") {
                 dictation.dismissFailure()

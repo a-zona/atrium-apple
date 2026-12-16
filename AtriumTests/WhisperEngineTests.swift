@@ -63,7 +63,8 @@ struct STTEngineProviderTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let registry = try makeRegistry(id: "whisper-base", dir: dir)
-        let provider = STTEngineProvider(registry: registry)
+        var provider = STTEngineProvider(registry: registry)
+        provider.isNativeAvailable = { false } // exercise the whisper path deterministically (I-1)
         withDefaultSTTModelID(nil) {
             #expect(provider.resolve() == nil)
         }
@@ -75,6 +76,7 @@ struct STTEngineProviderTests {
         let registry = try makeRegistry(id: "whisper-base", dir: dir)
         var provider = STTEngineProvider(registry: registry)
         provider.engineFactory = { name, url in FakeSTTEngine(displayName: name, modelURL: url) }
+        provider.isNativeAvailable = { false } // exercise the whisper path deterministically (I-1)
         withDefaultSTTModelID("whisper-base") {
             let engine = provider.resolve()
             #expect(engine != nil)
@@ -88,7 +90,8 @@ struct STTEngineProviderTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let registry = try makeRegistry(id: "whisper-base", dir: dir) // registered, not referenced below
-        let provider = STTEngineProvider(registry: registry)
+        var provider = STTEngineProvider(registry: registry)
+        provider.isNativeAvailable = { false } // exercise the whisper path deterministically (I-1)
         withDefaultSTTModelID("ghost") {
             #expect(provider.resolve() == nil) // membership-only rule
         }

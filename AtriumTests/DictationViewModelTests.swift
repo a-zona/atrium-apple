@@ -302,7 +302,7 @@ struct DictationViewModelTests {
                                     capturerFactory: { capturer },
                                     onTranscript: { _ in })
         await vm.toggle()
-        #expect(vm.failure == .permissionDenied)
+        #expect(vm.failure == .speechPermissionDenied) // distinct from mic denial (I-3)
         #expect(vm.state == .idle)
         #expect(!capturer.startCalled)
         #expect(speech.requestCalled) // native engine requested it (was notDetermined)

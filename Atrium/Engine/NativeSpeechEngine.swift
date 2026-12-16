@@ -8,6 +8,7 @@ import WhisperBridge
 enum NativeSpeechError: Error, Equatable {
     case emptyAudio
     case recognizerUnavailable
+    case onDeviceUnsupported
     case audioBufferFailed
     case recognitionFailed(String)
 }
@@ -70,10 +71,21 @@ struct NativeSpeechEngine: SpeechToTextEngine {
         return recognizer.supportsOnDeviceRecognition
     }
 
+    /// Safety-net timeout for a recognition task whose handler never fires (app
+    /// backgrounded mid-recognition, system task kill). Without it the
+    /// continuation would await forever and brick dictation (review I-2).
+    static let recognitionTimeoutNanoseconds: UInt64 = 45 * 1_000_000_000
+
     func transcribe(samples: [Float], sampleRate: Double) async throws -> String {
         guard !samples.isEmpty else { throw NativeSpeechError.emptyAudio }
         guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else {
             throw NativeSpeechError.recognizerUnavailable
+        }
+        // Enforce the local-first invariant at the engine layer (review I-5):
+        // never dictate over the network. resolve() already gates on this; this
+        // is defense-in-depth for any future direct caller.
+        guard recognizer.supportsOnDeviceRecognition else {
+            throw NativeSpeechError.onDeviceUnsupported
         }
         guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32,
                                          sampleRate: sampleRate, channels: 1, interleaved: false),
@@ -82,19 +94,22 @@ struct NativeSpeechEngine: SpeechToTextEngine {
             throw NativeSpeechError.audioBufferFailed
         }
         buffer.frameLength = AVAudioFrameCount(samples.count)
+        // M-1: nil channel data would mean recognizing uninitialized memory —
+        // fail loudly rather than silently-empty.
+        guard let channelData = buffer.floatChannelData else {
+            throw NativeSpeechError.audioBufferFailed
+        }
         samples.withUnsafeBufferPointer { source in
-            buffer.floatChannelData?.pointee.update(from: source.baseAddress!, count: source.count)
+            channelData.pointee.update(from: source.baseAddress!, count: source.count)
         }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = false
-        if recognizer.supportsOnDeviceRecognition {
-            request.requiresOnDeviceRecognition = true
-        }
+        request.requiresOnDeviceRecognition = true // guaranteed by the guard above
         request.append(buffer)
         request.endAudio()
 
-        return try await withCheckedThrowingContinuation { continuation in
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, any Error>) in
             let once = SingleResume()
             _ = recognizer.recognitionTask(with: request) { result, error in
                 if let error {
@@ -106,6 +121,19 @@ struct NativeSpeechEngine: SpeechToTextEngine {
                     once.resume {
                         continuation.resume(returning: result.bestTranscription.formattedString)
                     }
+                }
+            }
+            // I-2: a handler that never fires (app backgrounded mid-recognition,
+            // system task kill) would otherwise await forever and brick
+            // dictation. Fail after a generous timeout; SingleResume keeps
+            // resumption exactly-once. The orphaned recognition task is harmless
+            // (a late handler hits the already-resumed `once`); it isn't cancelled
+            // here because SFSpeechRecognitionTask isn't Sendable, and capturing
+            // it in this @Sendable closure would race (region isolation).
+            Task {
+                try? await Task.sleep(nanoseconds: Self.recognitionTimeoutNanoseconds)
+                once.resume {
+                    continuation.resume(throwing: NativeSpeechError.recognitionFailed("timed out"))
                 }
             }
         }
