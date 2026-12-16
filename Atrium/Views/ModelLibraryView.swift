@@ -104,11 +104,11 @@ struct ModelLibraryView: View {
                 // installed models. Refreshed once at view-model init.
                 if let info = viewModel.deviceInfo {
                     Section("Device Info") {
-                        LabeledContent("CPU") {
+                        // Apple Silicon: CPU and GPU are the same chip, so one
+                        // row reads cleaner than two (#11). cpuType is already
+                        // the mapped chip name (e.g. "Apple M3").
+                        LabeledContent("CPU/GPU") {
                             Text(info.cpuType)
-                        }
-                        if let gpuName = info.gpuName {
-                            LabeledContent("GPU") { Text(gpuName) }
                         }
                         LabeledContent("Cores") {
                             Text(String(info.coreCount))

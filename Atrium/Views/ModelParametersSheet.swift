@@ -72,6 +72,7 @@ struct ModelParametersSheet: View {
                         Text("Seed")
                         Spacer()
                         TextField("1234", text: $seedText)
+                            .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                             .frame(width: 100)
                     }
@@ -126,6 +127,15 @@ struct ModelParametersSheet: View {
         }
     }
 
+    /// Parses the seed field. Blank text means "use `fallback`"; otherwise the
+    /// text must be a whole number in UInt32's range, else nil — the caller
+    /// surfaces an error rather than silently saving a fallback (F5, #14).
+    static func resolveSeed(_ text: String, fallback: UInt32) -> UInt32? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return fallback }
+        return UInt32(trimmed)
+    }
+
     private func save() {
         var updated = model
         let newContextLength = Int(contextLength)
@@ -137,7 +147,11 @@ struct ModelParametersSheet: View {
         updated.contextLength = newContextLength
         updated.topK = Int(topK)
         updated.topP = topP
-        updated.seed = UInt32(seedText.trimmingCharacters(in: .whitespaces)) ?? (model.seed ?? 1234)
+        guard let seedValue = Self.resolveSeed(seedText, fallback: model.seed ?? 1234) else {
+            saveError = "Seed must be a whole number between 0 and 4,294,967,295."
+            return
+        }
+        updated.seed = seedValue
 
         do {
             try AppServices.shared.engineProvider.registry.register(updated)
