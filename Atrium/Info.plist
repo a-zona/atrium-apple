@@ -20,6 +20,8 @@
 	<string>1</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Atrium records audio on your device for voice dictation. Audio never leaves your device.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Atrium uses Apple's speech recognition to turn your voice into text for dictation. When on-device recognition is available, your audio is processed entirely on your device.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

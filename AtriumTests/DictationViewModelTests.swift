@@ -114,6 +114,41 @@ private final class FakeSTTEngine: SpeechToTextEngine, @unchecked Sendable {
     }
 }
 
+/// Distinguishable native engine for #25 tests — `requiresSpeechAuthorization`
+/// is true, so DictationViewModel gates recording on speech permission.
+private final class FakeNativeEngine: SpeechToTextEngine, @unchecked Sendable {
+    let displayName = "Fake Native"
+    var requiresSpeechAuthorization: Bool { true }
+    func transcribe(samples: [Float], sampleRate: Double) async throws -> String { "native transcript" }
+}
+
+/// Scriptable speech-permission double (mirrors FakePermission).
+private final class FakeSpeechPermission: SpeechPermissionProviding, @unchecked Sendable {
+    private struct Box {
+        var state: SpeechPermissionState = .authorized
+        var requestResult: SpeechPermissionState?
+        var requestCalled = false
+    }
+    private let box = Mutex(Box())
+
+    var state: SpeechPermissionState {
+        get { box.withLock { $0.state } }
+        set { box.withLock { $0.state = newValue } }
+    }
+    var requestResult: SpeechPermissionState? {
+        get { box.withLock { $0.requestResult } }
+        set { box.withLock { $0.requestResult = newValue } }
+    }
+    var requestCalled: Bool { box.withLock { $0.requestCalled } }
+
+    func request() async -> SpeechPermissionState {
+        box.withLock {
+            $0.requestCalled = true
+            return $0.requestResult ?? $0.state
+        }
+    }
+}
+
 // MARK: - Helpers
 
 /// Bounded wait for a condition (this toolchain's Testing has no withTimeout).
@@ -151,6 +186,10 @@ struct DictationViewModelTests {
             installedAt: .now, source: "catalog", catalogID: "whisper-base", contextLength: 4096))
         var provider = STTEngineProvider(registry: registry)
         provider.engineFactory = { _, _ in engine }
+        // Force the whisper path: these tests predate native dictation and must
+        // stay deterministic (the real NativeSpeechEngine.isAvailable is not
+        // CI-stable). Native tests opt in by overriding this seam.
+        provider.isNativeAvailable = { false }
         return (provider, dir)
     }
 
@@ -224,6 +263,67 @@ struct DictationViewModelTests {
             #expect(!capturer.startCalled)
             #expect(!permission.requestCalled) // denied is terminal: no re-prompt
         }
+    }
+
+    // MARK: Native dictation (#25)
+
+    @Test func resolveReturnsNativeByDefaultWhenAvailable() throws {
+        let (registered, dir) = try makeRegisteredProvider(FakeSTTEngine())
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var provider = registered
+        provider.isNativeAvailable = { true }
+        provider.makeNativeEngine = { FakeNativeEngine() }
+        // dictationEngine defaults to .native, so native wins when available.
+        #expect(provider.resolve() is FakeNativeEngine)
+    }
+
+    @Test func resolveFallsBackToWhisperWhenNativeUnavailable() async throws {
+        try await withDefaultSTTModelID("whisper-base") {
+            let (provider, dir) = try makeRegisteredProvider(FakeSTTEngine())
+            defer { try? FileManager.default.removeItem(at: dir) }
+            // makeRegisteredProvider forces isNativeAvailable = false → whisper.
+            #expect(provider.resolve() is FakeSTTEngine)
+        }
+    }
+
+    @Test func nativeDictationGatesOnSpeechPermissionDenied() async throws {
+        let capturer = FakeCapturer()
+        let speech = FakeSpeechPermission()
+        speech.state = .notDetermined
+        speech.requestResult = .denied
+        let (registered, dir) = try makeRegisteredProvider(FakeSTTEngine())
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var provider = registered
+        provider.isNativeAvailable = { true }
+        provider.makeNativeEngine = { FakeNativeEngine() }
+        let vm = DictationViewModel(provider: provider,
+                                    permissionProvider: FakePermission(), // mic authorized
+                                    speechPermissionProvider: speech,
+                                    capturerFactory: { capturer },
+                                    onTranscript: { _ in })
+        await vm.toggle()
+        #expect(vm.failure == .permissionDenied)
+        #expect(vm.state == .idle)
+        #expect(!capturer.startCalled)
+        #expect(speech.requestCalled) // native engine requested it (was notDetermined)
+    }
+
+    @Test func nativeDictationProceedsWhenSpeechAuthorized() async throws {
+        let capturer = FakeCapturer()
+        let speech = FakeSpeechPermission() // authorized by default
+        let (registered, dir) = try makeRegisteredProvider(FakeSTTEngine())
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var provider = registered
+        provider.isNativeAvailable = { true }
+        provider.makeNativeEngine = { FakeNativeEngine() }
+        let vm = DictationViewModel(provider: provider,
+                                    permissionProvider: FakePermission(),
+                                    speechPermissionProvider: speech,
+                                    capturerFactory: { capturer },
+                                    onTranscript: { _ in })
+        await vm.toggle()
+        #expect(vm.state == .recording)
+        #expect(capturer.startCalled)
     }
 
     // 3

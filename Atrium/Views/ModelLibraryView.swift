@@ -197,6 +197,13 @@ struct ModelLibraryView: View {
                 // grades LLMs against chat RAM; STT models are small and
                 // ungraded by design.
                 Section("Speech-to-Text") {
+                    Picker("Dictation Engine", selection: Binding(
+                        get: { viewModel.dictationEngine },
+                        set: { viewModel.setDictationEngine($0) }
+                    )) {
+                        Text("Apple (on-device)").tag(STTEngineProvider.DictationEngine.native)
+                        Text("Whisper (model)").tag(STTEngineProvider.DictationEngine.whisper)
+                    }
                     ForEach(viewModel.sttEntries) { entry in
                         sttRow(entry)
                     }
