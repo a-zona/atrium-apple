@@ -11,12 +11,8 @@ struct MessageBubble: View {
     var body: some View {
         HStack {
             if role == .user { Spacer(minLength: 40) }
-            Text(content)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(role == .user ? Color.accentColor : Color(.systemGray5), in: BubbleShape(isUser: role == .user))
-                .foregroundStyle(role == .user ? .white : .primary)
-                .contextMenu {
+            if onCopy != nil || onResend != nil {
+                bubbleText.contextMenu {
                     if let onCopy {
                         Button(action: onCopy) { Label("Copy", systemImage: "doc.on.doc") }
                     }
@@ -24,8 +20,22 @@ struct MessageBubble: View {
                         Button(action: onResend) { Label("Send again", systemImage: "arrow.up.circle") }
                     }
                 }
+            } else {
+                bubbleText
+            }
             if role == .assistant { Spacer(minLength: 40) }
         }
+    }
+
+    /// The bubble's styled text, factored out so the long-press menu is only
+    /// attached when there is at least one action — the in-flight streaming
+    /// bubble passes no closures and shouldn't offer an empty menu.
+    private var bubbleText: some View {
+        Text(content)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(role == .user ? Color.accentColor : Color(.systemGray5), in: BubbleShape(isUser: role == .user))
+            .foregroundStyle(role == .user ? .white : .primary)
     }
 }
 
