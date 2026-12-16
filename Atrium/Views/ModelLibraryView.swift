@@ -15,12 +15,12 @@ struct ModelLibraryView: View {
     @Environment(\.dismiss) private var dismiss
     /// Installed model whose parameters are being edited (drives the params sheet).
     @State private var paramsModel: InstalledModel?
-    /// Called after the user saves a model's parameters here, so an open chat
-    /// re-resolves its engine with the new values (#18). Nil when presented
-    /// outside a chat (e.g. from the chat list).
-    let onConfigChanged: (() -> Void)?
+    /// Called after the user saves a model's parameters here, carrying that
+    /// model's id, so an open chat re-resolves its engine — but only if it's the
+    /// chat's own model (#18, review I-3). Nil when presented outside a chat.
+    let onConfigChanged: ((String) -> Void)?
 
-    init(viewModel: ModelLibraryViewModel, onConfigChanged: (() -> Void)? = nil) {
+    init(viewModel: ModelLibraryViewModel, onConfigChanged: ((String) -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
         self.onConfigChanged = onConfigChanged
     }
@@ -138,7 +138,7 @@ struct ModelLibraryView: View {
                             VStack(alignment: .leading) {
                                 HStack(spacing: 6) {
                                     Text(model.displayName)
-                                    if viewModel.loadedModel?.id == model.id {
+                                    if viewModel.loadedModelID == model.id {
                                         Text("Loaded")
                                             .font(.caption2).fontWeight(.semibold)
                                             .padding(.horizontal, 6)
@@ -157,7 +157,7 @@ struct ModelLibraryView: View {
                                 } label: {
                                     Label("Parameters…", systemImage: "slider.horizontal.3")
                                 }
-                                if viewModel.loadedModel?.id == model.id {
+                                if viewModel.loadedModelID == model.id {
                                     Button(role: .destructive) {
                                         viewModel.unloadLoadedModel()
                                     } label: {
@@ -230,7 +230,7 @@ struct ModelLibraryView: View {
             .sheet(item: $paramsModel) { model in
                 ModelParametersSheet(model: model, onSaved: {
                     viewModel.refresh()
-                    onConfigChanged?()
+                    onConfigChanged?(model.id)
                 })
             }
         }

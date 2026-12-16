@@ -48,7 +48,15 @@ struct ChatDetailView: View {
                     showPersona: $showPersona,
                     showPrivacy: $showPrivacy,
                     showModelLibrary: $showModelLibrary,
-                    onModelConfigChanged: { rebuildChatViewModel() }
+                    onModelConfigChanged: { editedModelID in
+                        // Rebuild only when the edited model is the one this chat
+                        // uses — tweaking another model's parameters shouldn't tear
+                        // down the chat or drop the composer draft (review I-3).
+                        let chatModelID = chat.modelID
+                            ?? AppServices.shared.engineProvider.defaultModelID
+                        guard editedModelID == chatModelID else { return }
+                        rebuildChatViewModel()
+                    }
                 )
             } else {
                 Color.clear.onAppear {
@@ -95,6 +103,14 @@ struct ChatDetailView: View {
         // own session task, so nil-ing the @State alone would leave the mic hot
         // with no visible UI. Cancel explicitly before dropping the reference.
         if let dictation, dictation.state == .recording { dictation.cancel() }
+        // Stop any in-flight generation before dropping the VM — otherwise the
+        // old task keeps streaming invisibly and queues behind the new one on the
+        // gate (review I-4). The cancelled reply's partial output still persists.
+        viewModel?.stop()
+        // The library sheet is hosted by ChatTranscriptView but its flag lives
+        // here; nil-ing the VM tears the sheet down without dismissing it, so a
+        // stale `true` would re-present Manage Models on rebuild (review I-2).
+        showModelLibrary = false
         viewModel = nil
         dictation = nil
     }
@@ -110,10 +126,11 @@ struct ChatTranscriptView: View {
     @Binding var showPersona: Bool
     @Binding var showPrivacy: Bool
     @Binding var showModelLibrary: Bool
-    /// Rebuilds the chat's view model after model management (e.g. parameters
-    /// edited in Manage Models) so it resolves an engine carrying the new
-    /// values (the view model is owned by ChatDetailView, which supplies this).
-    let onModelConfigChanged: () -> Void
+    /// Rebuilds the chat's view model after a model's parameters are edited in
+    /// Manage Models, carrying that model's id so the chat ignores edits to
+    /// models it doesn't use (review I-3). ChatDetailView owns the view model
+    /// and supplies this.
+    let onModelConfigChanged: (String) -> Void
     @Environment(\.modelContext) private var modelContext
     @State private var exportItem: ExportFile?
     @State private var showModelPicker = false

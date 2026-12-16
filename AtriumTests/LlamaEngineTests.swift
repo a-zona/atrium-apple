@@ -2,6 +2,11 @@ import Testing
 import Foundation
 @testable import Atrium
 
+// Serialized: loadedModelPathIsNilWithoutALoadedModel asserts against the
+// process-wide LlamaEngine.contextCache, which integrationGeneratesAndStops
+// also mutates when ATRIUM_TEST_MODEL is set. Parallel runs could interleave
+// and make the assertion flaky (review I-6).
+@Suite(.serialized)
 struct LlamaEngineTests {
     @Test func generateThrowsWhenModelFileMissing() async {
         let engine = LlamaEngine(displayName: "Missing",
