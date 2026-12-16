@@ -14,6 +14,11 @@ struct InstalledModel: Codable, Identifiable, Sendable {
     var source: String
     var catalogID: String?
     var contextLength: Int
+    /// Per-model generation parameters. Optional + defaulted to nil so existing
+    /// registry.json entries (written before these existed) decode cleanly;
+    /// EngineProvider applies the engine defaults (0.7 / 1024) when nil.
+    var temperature: Double? = nil
+    var maxTokens: Int? = nil
 }
 
 /// Index of installed models (JSON) plus the on-disk file layout.

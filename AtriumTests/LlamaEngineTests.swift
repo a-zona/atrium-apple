@@ -37,6 +37,14 @@ struct LlamaEngineTests {
         }
         #expect(!output.isEmpty)
     }
+
+    @Test func resetContextCacheIsSafeWithoutALoadedModel() {
+        // Infrastructure smoke: dropping the cache is safe and repeatable even
+        // with no model loaded. The full reload-with-new-params path needs a
+        // real model and is verified in the device pass (Task 6).
+        LlamaEngine.resetContextCache()
+        LlamaEngine.resetContextCache()
+    }
 }
 
 // MARK: - GenerationGate (Task 5 carry-forward: concurrent generate() calls
