@@ -45,6 +45,26 @@ struct LlamaEngineTests {
         LlamaEngine.resetContextCache()
         LlamaEngine.resetContextCache()
     }
+
+    @Test func llamaEngineSamplerDefaultsAreOff() {
+        // Defaults must reproduce today's behavior exactly: top-k 0 and top-p
+        // 1.0 are llama.cpp's "off" values, and 1234 is the seed the chain has
+        // always used. (Review Focus 3.) The live chain is device-verified via
+        // integrationGeneratesAndStops when ATRIUM_TEST_MODEL is set.
+        let engine = LlamaEngine(displayName: "T", modelURL: URL(fileURLWithPath: "/dev/null"),
+                                 contextLength: 2048, maxTokens: 64, temperature: 0.7)
+        #expect(engine.topK == 0)
+        #expect(engine.topP == 1.0)
+        #expect(engine.seed == 1234)
+    }
+
+    @Test func samplerParamsCarryAllKnobs() {
+        let params = SamplerParams(temperature: 0.3, topK: 50, topP: 0.9, seed: 42)
+        #expect(params.temperature == 0.3)
+        #expect(params.topK == 50)
+        #expect(params.topP == 0.9)
+        #expect(params.seed == 42)
+    }
 }
 
 // MARK: - GenerationGate (Task 5 carry-forward: concurrent generate() calls

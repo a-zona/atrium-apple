@@ -121,6 +121,9 @@ struct LlamaEngine: LanguageModelEngine {
     let contextLength: Int
     let maxTokens: Int
     let temperature: Double
+    let topK: Int
+    let topP: Double
+    let seed: UInt32
 
     private static let contextCache = ContextCache()
 
@@ -130,12 +133,16 @@ struct LlamaEngine: LanguageModelEngine {
         contextCache.invalidate()
     }
 
-    init(displayName: String, modelURL: URL, contextLength: Int, maxTokens: Int, temperature: Double) {
+    init(displayName: String, modelURL: URL, contextLength: Int, maxTokens: Int, temperature: Double,
+         topK: Int = 0, topP: Double = 1.0, seed: UInt32 = 1234) {
         self.displayName = displayName
         self.modelURL = modelURL
         self.contextLength = contextLength
         self.maxTokens = maxTokens
         self.temperature = temperature
+        self.topK = topK
+        self.topP = topP
+        self.seed = seed
     }
 
     /// Stats never force a model load: nil unless this engine's model is the
@@ -167,9 +174,12 @@ struct LlamaEngine: LanguageModelEngine {
                             systemPrompt: request.systemPrompt,
                             history: request.history
                         )
-                        // The engine's own (per-model) temperature is the source
-                        // of truth; ChatRequest.temperature is no longer consulted.
-                        await context.completionInit(text: prompt, temperature: Float(self.temperature))
+                        // The engine's own per-model sampler params are the
+                        // source of truth; ChatRequest.temperature is no longer
+                        // consulted.
+                        let samplerParams = SamplerParams(temperature: self.temperature, topK: self.topK,
+                                                          topP: self.topP, seed: self.seed)
+                        await context.completionInit(text: prompt, params: samplerParams)
                         while !Task.isCancelled {
                             let piece = await context.completionLoop()
                             if !piece.isEmpty {
