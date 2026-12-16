@@ -352,10 +352,20 @@ final class ModelLibraryViewModel {
     }
 
     /// GGUF files of the open repo, smallest first (the browser's default
-    /// sort). Non-GGUF entries (READMEs, etc.) are filtered out.
+    /// sort). Non-quantization entries are filtered out: READMEs and other
+    /// non-.gguf files, plus `mmproj-*` vision projectors — auxiliary files for
+    /// multimodal models, not quantization choices. Listing them (and mislabeling
+    /// "mmproj-BF16" as "BF16") surfaced bogus sizes in the browser (#21).
     var ggufFiles: [HFRepoFile] {
-        (repoFiles ?? []).filter { $0.path.lowercased().hasSuffix(".gguf") }
+        (repoFiles ?? []).filter { Self.isQuantizationFile($0.path) }
             .sorted { $0.sizeBytes < $1.sizeBytes }
+    }
+
+    /// True for files that are model quantizations: a `.gguf` file that is not
+    /// an `mmproj-*` vision projector. Extracted for testability (#21).
+    nonisolated static func isQuantizationFile(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent.lowercased()
+        return name.hasSuffix(".gguf") && !name.hasPrefix("mmproj-")
     }
 
     /// Fit grade of a repo file against the current device profile.

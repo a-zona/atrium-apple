@@ -80,6 +80,7 @@ private final class MockRepoTreeURLProtocol: URLProtocol {
     [{"path":"b.gguf","size":300},
       {"path":"a.gguf","size":100},
       {"path":"c.gguf","size":200},
+      {"path":"mmproj-BF16.gguf","size":900},
       {"path":"README.md","size":10}]
     """.utf8)
 }
@@ -114,10 +115,20 @@ struct ModelLibraryRepoFilesTests {
                                       fileSpaceProbe: FakePlentySpace())
         let vm = ModelLibraryViewModel(catalog: catalog, registry: registry,
                                        downloadManager: manager,
-                                       profile: DeviceProfile(availableRAMBytes: 4_000_000_000,
+                                       profile: DeviceProfile(totalRAMBytes: 4_000_000_000,
                                                               chipName: "test", isSimulator: false),
                                        repoFileService: service)
         return (vm, dir)
+    }
+
+    @Test func isQuantizationFileExcludesProjectorsAndNonGGUF() {
+        // #21: mmproj-* vision projectors and non-.gguf files are not quantizations.
+        #expect(ModelLibraryViewModel.isQuantizationFile("Qwen3.5-9B-Q4_K_M.gguf"))
+        #expect(ModelLibraryViewModel.isQuantizationFile("Qwen3.5-9B-BF16.gguf"))
+        #expect(!ModelLibraryViewModel.isQuantizationFile("mmproj-BF16.gguf"))
+        #expect(!ModelLibraryViewModel.isQuantizationFile("mmproj-F32.gguf"))
+        #expect(!ModelLibraryViewModel.isQuantizationFile("README.md"))
+        #expect(!ModelLibraryViewModel.isQuantizationFile("imatrix_unsloth.gguf_file"))
     }
 
     @Test func openRepoFilesPopulatesSortedGGUFFiles() async throws {
@@ -126,8 +137,9 @@ struct ModelLibraryRepoFilesTests {
 
         await vm.openRepoFiles(repoID: "sortedrepo")
 
-        #expect(vm.repoFiles?.count == 4)
-        #expect(vm.ggufFiles.map(\.sizeBytes) == [100, 200, 300])
+        #expect(vm.repoFiles?.count == 5) // raw tree includes the mmproj projector
+        #expect(vm.ggufFiles.map(\.sizeBytes) == [100, 200, 300]) // mmproj-BF16 (900) excluded (#21)
+        #expect(vm.ggufFiles.allSatisfy { !$0.path.contains("mmproj") })
         #expect(vm.isLoadingRepoFiles == false)
         #expect(vm.repoFilesError == nil)
     }
@@ -204,7 +216,7 @@ struct ModelLibraryRepoFilesTests {
 
         // A fresh open still works after the raced fetch.
         await vm.openRepoFiles(repoID: "sortedrepo")
-        #expect(vm.repoFiles?.count == 4)
+        #expect(vm.repoFiles?.count == 5)
         #expect(vm.repoFilesError == nil)
         #expect(vm.isLoadingRepoFiles == false)
     }

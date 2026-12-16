@@ -11,7 +11,7 @@ struct FitGraderTests {
                      sha256: String(repeating: "a", count: 64))
     }
     private func profile(ram: Int64) -> DeviceProfile {
-        DeviceProfile(availableRAMBytes: ram, chipName: "test", isSimulator: false)
+        DeviceProfile(totalRAMBytes: ram, chipName: "test", isSimulator: false)
     }
 
     @Test func requiredIncludesWeightsKVAndOverhead() {
@@ -20,7 +20,7 @@ struct FitGraderTests {
     }
 
     @Test func gradesGreatUsableAndNotRecommended() {
-        // available 4 GB: great <= 1.8 GB required, usable <= 3.0 GB
+        // total 4 GB: great <= 1.8 GB required, usable <= 3.0 GB
         let small = entry(sizeBytes: 100_000_000)          // req 0.35 GB → great
         let medium = entry(sizeBytes: 1_400_000_000)       // req 1.65 GB → great (<=1.8)
         let tight = entry(sizeBytes: 2_600_000_000)        // req 2.85 GB → usable
@@ -35,9 +35,16 @@ struct FitGraderTests {
     }
 
     @Test func simulatorStillGradesButChipNameReflectsIt() {
-        let p = DeviceProfile(availableRAMBytes: 8_000_000_000, chipName: "Apple M2", isSimulator: true)
+        let p = DeviceProfile(totalRAMBytes: 8_000_000_000, chipName: "Apple M2", isSimulator: true)
         // Grading is RAM-driven; simulator flag must not crash grading
         #expect(FitGrader.grade(entry: entry(sizeBytes: 100_000_000), profile: p) == .great)
+    }
+
+    @Test func deviceProfileGradesAgainstTotalPhysicalMemory() {
+        // #20: recommendations grade against TOTAL device RAM (a stable hardware
+        // fact), not per-process available memory (which fluctuates with other
+        // apps' usage). Pins the provider's memory source.
+        #expect(DeviceProfileProvider.current().totalRAMBytes == Int64(ProcessInfo.processInfo.physicalMemory))
     }
 
     // MARK: file-size grading (search results without catalog KV metadata)

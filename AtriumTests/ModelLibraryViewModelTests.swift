@@ -38,7 +38,7 @@ struct ModelLibraryViewModelTests {
                                       fileSpaceProbe: FakePlentySpace())
         let vm = ModelLibraryViewModel(catalog: catalog, registry: registry,
                                        downloadManager: manager,
-                                       profile: DeviceProfile(availableRAMBytes: 4_000_000_000,
+                                       profile: DeviceProfile(totalRAMBytes: 4_000_000_000,
                                                               chipName: "test", isSimulator: false))
         return (vm, registry, dir)
     }
