@@ -171,6 +171,25 @@ struct ModelLibraryViewModelTests {
         #expect(vm.tasks.count == 1)
         vm.cancelDownload(id: vm.tasks.keys.first ?? "none")
     }
+
+    private func model(id: String, localPath: String) -> InstalledModel {
+        InstalledModel(id: id, displayName: id, repoID: "a/b", revision: "r",
+                       filename: "m.gguf", sizeBytes: 100, localPath: localPath,
+                       installedAt: .now, source: "catalog", catalogID: id,
+                       contextLength: 4096)
+    }
+
+    /// #19 / review I-1: the loaded model is matched by its constructed file path
+    /// (in-memory, no per-render registry re-read); nil loadedPath = nothing loaded.
+    @Test func isModelLoadedMatchesByConstructedPath() {
+        let dir = URL(fileURLWithPath: "/models")
+        let m = model(id: "m1", localPath: "models/m1/m.gguf")
+        let expected = dir.appendingPathComponent("models/m1/m.gguf").path
+        #expect(ModelLibraryViewModel.isModelLoaded(m, modelsDirectory: dir, loadedPath: expected))
+        #expect(!ModelLibraryViewModel.isModelLoaded(m, modelsDirectory: dir,
+                                                     loadedPath: dir.appendingPathComponent("models/m2/m.gguf").path))
+        #expect(!ModelLibraryViewModel.isModelLoaded(m, modelsDirectory: dir, loadedPath: nil))
+    }
 }
 
 // Shared fakes (also usable by other suites — keep private-per-file to avoid collisions)

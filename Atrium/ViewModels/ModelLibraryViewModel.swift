@@ -79,6 +79,7 @@ final class ModelLibraryViewModel {
 
     func refresh() {
         installed = (try? registry.list()) ?? []
+        updateLoadedModelID()
     }
 
     var totalInstalledBytes: Int64 {
@@ -168,25 +169,45 @@ final class ModelLibraryViewModel {
     }
 
     func delete(_ model: InstalledModel) {
+        // Free the model from memory if it is the loaded one — otherwise deleting
+        // it leaves the context pinned with the badge gone and no way to eject it
+        // (review I-5).
+        if Self.isModelLoaded(model, modelsDirectory: registry.modelsDirectory,
+                              loadedPath: LlamaEngine.loadedModelPath) {
+            LlamaEngine.resetContextCache()
+        }
         try? registry.unregister(id: model.id, deleteFile: true)
         refresh()
     }
 
-    /// The installed model currently held in memory, if any — drives the
-    /// "Loaded" badge and the eject control (#19). Matched by file path against
-    /// the engine's cached context.
-    var loadedModel: InstalledModel? {
-        guard let loadedPath = LlamaEngine.loadedModelPath else { return nil }
-        return installed.first { model in
-            (try? registry.modelURL(id: model.id))?.path == loadedPath
-        }
-    }
+    /// The id of the installed model currently held in memory, if any — drives
+    /// the "Loaded" badge and the eject control (#19). A stored snapshot updated
+    /// by `refresh()`: the engine's loaded path isn't @Observable, and matching
+    /// per-row would re-read registry.json on every render (review I-1).
+    private(set) var loadedModelID: String?
 
     /// Frees the loaded model from memory (#19). The next generation reloads it
     /// on demand. `refresh()` re-renders so the Loaded badge clears immediately.
     func unloadLoadedModel() {
         LlamaEngine.resetContextCache()
         refresh()
+    }
+
+    /// True when `model`'s file path is the one the engine currently holds.
+    /// Built in-memory (modelsDirectory + localPath — identical to the URL
+    /// EngineProvider constructs) so matching never touches disk (review I-1).
+    /// Static, parameterized, and `nonisolated` for testability (M-2): a pure
+    /// path comparison, so it needs no MainActor hop.
+    nonisolated static func isModelLoaded(_ model: InstalledModel, modelsDirectory: URL, loadedPath: String?) -> Bool {
+        guard let loadedPath else { return false }
+        return modelsDirectory.appendingPathComponent(model.localPath).path == loadedPath
+    }
+
+    private func updateLoadedModelID() {
+        let loadedPath = LlamaEngine.loadedModelPath
+        loadedModelID = installed.first {
+            Self.isModelLoaded($0, modelsDirectory: registry.modelsDirectory, loadedPath: loadedPath)
+        }?.id
     }
 
     @discardableResult
