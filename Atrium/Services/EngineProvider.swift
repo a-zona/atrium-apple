@@ -39,8 +39,8 @@ struct EngineProvider: Sendable {
             modelURL: (try? registry.modelURL(id: model.id))
                 ?? ModelRegistry.defaultDirectory.appendingPathComponent(model.localPath),
             contextLength: model.contextLength,
-            maxTokens: 1024,
-            temperature: 0.7
+            maxTokens: model.maxTokens ?? 1024,
+            temperature: model.temperature ?? 0.7
         )
     }
 }

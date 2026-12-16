@@ -99,6 +99,17 @@ final class ContextCache: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return path == engine.modelURL.path ? context : nil
     }
+
+    /// Drops the cached context so the next generation rebuilds it — used when
+    /// per-model parameters change (context length / max tokens are fixed at
+    /// context creation). An in-flight generation holds its own strong
+    /// reference, so it is unaffected; only the NEXT load sees the new params.
+    func invalidate() {
+        lock.lock()
+        defer { lock.unlock() }
+        context = nil
+        path = nil
+    }
 }
 
 /// Real-inference implementation of Plan 1's LanguageModelEngine protocol
@@ -112,6 +123,12 @@ struct LlamaEngine: LanguageModelEngine {
     let temperature: Double
 
     private static let contextCache = ContextCache()
+
+    /// Forces the next generation to rebuild the model context, picking up
+    /// changed per-model parameters. Safe to call with no model loaded.
+    static func resetContextCache() {
+        contextCache.invalidate()
+    }
 
     init(displayName: String, modelURL: URL, contextLength: Int, maxTokens: Int, temperature: Double) {
         self.displayName = displayName
@@ -150,7 +167,9 @@ struct LlamaEngine: LanguageModelEngine {
                             systemPrompt: request.systemPrompt,
                             history: request.history
                         )
-                        await context.completionInit(text: prompt, temperature: Float(request.temperature))
+                        // The engine's own (per-model) temperature is the source
+                        // of truth; ChatRequest.temperature is no longer consulted.
+                        await context.completionInit(text: prompt, temperature: Float(self.temperature))
                         while !Task.isCancelled {
                             let piece = await context.completionLoop()
                             if !piece.isEmpty {

@@ -79,4 +79,40 @@ struct EngineProviderTests {
         other.modelID = nil
         #expect(provider.engine(for: other) is LlamaEngine) // falls to default
     }
+
+    @Test func modelParametersFlowIntoEngine() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let registry = ModelRegistry(modelsDirectory: dir)
+        var model = InstalledModel(id: "p1", displayName: "P", repoID: "a/b", revision: "r",
+                                   filename: "m.gguf", sizeBytes: 100, localPath: "models/p1/m.gguf",
+                                   installedAt: .now, source: "catalog", catalogID: "p1", contextLength: 4096)
+        model.temperature = 0.3
+        model.maxTokens = 512
+        try registry.register(model)
+
+        let provider = EngineProvider(registry: registry)
+        let container = try makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        chat.modelID = "p1"
+        let engine = provider.engine(for: chat) as? LlamaEngine
+        #expect(engine?.temperature == 0.3)
+        #expect(engine?.maxTokens == 512)
+    }
+
+    @Test func missingParametersUseEngineDefaults() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let registry = try registryWith(id: "d1", dir: dir) // registered without params
+        let provider = EngineProvider(registry: registry)
+        let container = try makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        chat.modelID = "d1"
+        let engine = provider.engine(for: chat) as? LlamaEngine
+        #expect(engine?.temperature == 0.7)
+        #expect(engine?.maxTokens == 1024)
+    }
 }

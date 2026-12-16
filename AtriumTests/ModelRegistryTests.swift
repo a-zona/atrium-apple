@@ -51,4 +51,34 @@ struct ModelRegistryTests {
         #expect(url.path.hasPrefix(dir.path))
         #expect(url.lastPathComponent == "m.gguf")
     }
+
+    @Test func parametersRoundTripAndOldEntriesDecodeToNil() throws {
+        let (registry, dir) = try makeRegistry()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // Round-trip: parameters set on a model survive register → list.
+        var model = sample(id: "p1")
+        model.temperature = 0.3
+        model.maxTokens = 512
+        try registry.register(model)
+        let loaded = try registry.list().first { $0.id == "p1" }
+        #expect(loaded?.temperature == 0.3)
+        #expect(loaded?.maxTokens == 512)
+
+        // Migration (Review Focus 4): a registry entry written before these
+        // fields existed — no temperature/maxTokens keys — decodes to nil,
+        // not a crash and not a silently-applied default.
+        let legacyEntry: [String: Any] = [
+            "id": "legacy", "displayName": "Legacy", "repoID": "a/b", "revision": "r",
+            "filename": "m.gguf", "sizeBytes": 100, "localPath": "models/legacy/m.gguf",
+            "installedAt": "2026-01-01T00:00:00Z", "source": "catalog",
+            "catalogID": "legacy", "contextLength": 4096,
+        ]
+        let data = try JSONSerialization.data(withJSONObject: [legacyEntry])
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let decoded = try decoder.decode([InstalledModel].self, from: data)
+        #expect(decoded.first?.temperature == nil)
+        #expect(decoded.first?.maxTokens == nil)
+    }
 }
