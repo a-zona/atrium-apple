@@ -90,6 +90,9 @@ struct EngineProviderTests {
                                    installedAt: .now, source: "catalog", catalogID: "p1", contextLength: 4096)
         model.temperature = 0.3
         model.maxTokens = 512
+        model.topK = 50
+        model.topP = 0.9
+        model.seed = 42
         try registry.register(model)
 
         let provider = EngineProvider(registry: registry)
@@ -100,6 +103,9 @@ struct EngineProviderTests {
         let engine = provider.engine(for: chat) as? LlamaEngine
         #expect(engine?.temperature == 0.3)
         #expect(engine?.maxTokens == 512)
+        #expect(engine?.topK == 50)
+        #expect(engine?.topP == 0.9)
+        #expect(engine?.seed == 42)
     }
 
     @Test func missingParametersUseEngineDefaults() throws {
@@ -114,5 +120,8 @@ struct EngineProviderTests {
         let engine = provider.engine(for: chat) as? LlamaEngine
         #expect(engine?.temperature == 0.7)
         #expect(engine?.maxTokens == 1024)
+        #expect(engine?.topK == 0)
+        #expect(engine?.topP == 1.0)
+        #expect(engine?.seed == 1234)
     }
 }
