@@ -47,7 +47,8 @@ struct ChatDetailView: View {
                     dictation: dictation,
                     showPersona: $showPersona,
                     showPrivacy: $showPrivacy,
-                    showModelLibrary: $showModelLibrary
+                    showModelLibrary: $showModelLibrary,
+                    onEngineParamsChanged: { rebuildChatViewModel() }
                 )
             } else {
                 Color.clear.onAppear {
@@ -84,6 +85,15 @@ struct ChatDetailView: View {
         }
     }
 
+    /// Drops the view model + dictation so the body's `.onAppear` re-creates
+    /// them — resolving an engine with the just-saved model parameters. Called
+    /// after the parameters sheet saves (mirrors the model-switch rebuild; the
+    /// composer draft is dropped, history is kept). Lives at struct level so the
+    /// assignments target the @State properties, not the `if let` bindings.
+    private func rebuildChatViewModel() {
+        viewModel = nil
+        dictation = nil
+    }
 }
 
 /// The transcript + composer, in its own view so `vm` can be @Bindable
@@ -96,9 +106,14 @@ struct ChatTranscriptView: View {
     @Binding var showPersona: Bool
     @Binding var showPrivacy: Bool
     @Binding var showModelLibrary: Bool
+    /// Rebuilds the chat's view model after a parameter change so it resolves
+    /// an engine carrying the new values (the view model is owned by
+    /// ChatDetailView, which supplies this).
+    let onEngineParamsChanged: () -> Void
     @Environment(\.modelContext) private var modelContext
     @State private var exportItem: ExportFile?
     @State private var showModelPicker = false
+    @State private var showModelParameters = false
 
     /// Writes chat.modelID through the context (picker selection), saving
     /// immediately. Upstream, RootView keys ChatDetailView on
@@ -114,6 +129,14 @@ struct ChatTranscriptView: View {
                 }
             }
         )
+    }
+
+    /// The model this chat resolves to (chat choice → app default), or nil for
+    /// the mock engine. Drives the "Model Parameters…" entry point.
+    private var currentModel: InstalledModel? {
+        let provider = AppServices.shared.engineProvider
+        guard let candidate = chat.modelID ?? provider.defaultModelID else { return nil }
+        return provider.installedModels().first { $0.id == candidate }
     }
 
     var body: some View {
@@ -219,6 +242,13 @@ struct ChatTranscriptView: View {
                     } label: {
                         Label("Persona…", systemImage: "person.crop.square")
                     }
+                    if currentModel != nil {
+                        Button {
+                            showModelParameters = true
+                        } label: {
+                            Label("Model Parameters…", systemImage: "slider.horizontal.3")
+                        }
+                    }
                     Button {
                         showPrivacy = true
                     } label: {
@@ -235,6 +265,11 @@ struct ChatTranscriptView: View {
         }
         .sheet(isPresented: $showPersona) {
             PersonaSheet(chat: chat)
+        }
+        .sheet(isPresented: $showModelParameters) {
+            if let model = currentModel {
+                ModelParametersSheet(model: model, onSaved: onEngineParamsChanged)
+            }
         }
         .sheet(isPresented: $showPrivacy) {
             PrivacyView()
