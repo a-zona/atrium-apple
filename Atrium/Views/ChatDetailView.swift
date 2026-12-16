@@ -91,6 +91,10 @@ struct ChatDetailView: View {
     /// composer draft is dropped, history is kept). Lives at struct level so the
     /// assignments target the @State properties, not the `if let` bindings.
     private func rebuildChatViewModel() {
+        // Mirror .onDisappear: a recording DictationViewModel is retained by its
+        // own session task, so nil-ing the @State alone would leave the mic hot
+        // with no visible UI. Cancel explicitly before dropping the reference.
+        if let dictation, dictation.state == .recording { dictation.cancel() }
         viewModel = nil
         dictation = nil
     }
