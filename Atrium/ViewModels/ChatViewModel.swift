@@ -165,6 +165,80 @@ final class ChatViewModel {
         String(format: "%.1f", Double(bytes) / 1_000_000_000)
     }
 
+    // MARK: - Conversation compaction (/compact)
+
+    /// Number of most-recent messages /compact keeps verbatim; the older turns
+    /// are folded into `Chat.compactedSummary`.
+    static let keepRecent = 4
+
+    private static let summarizationInstruction =
+        "Summarize the conversation so far into a concise context block. Preserve key facts, decisions, user preferences, and open threads. Be brief — this replaces the full history."
+
+    /// Builds the system context for a turn: the persona plus the compacted
+    /// summary (when present), so the model runs on the condensed history.
+    static func systemContext(persona: String?, summary: String?) -> String? {
+        var parts: [String] = []
+        if let persona, !persona.isEmpty { parts.append(persona) }
+        if let summary, !summary.isEmpty {
+            parts.append("[Summary of the conversation so far]:\n\(summary)")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
+
+    /// Summarizes the conversation's older messages into `Chat.compactedSummary`,
+    /// keeping the most recent `keepRecent` turns verbatim. Messages are deleted
+    /// only after the summary generates successfully — a failure leaves the chat
+    /// untouched (Review Focus 1).
+    func compactConversation() async {
+        let all = messages
+        guard all.count > Self.keepRecent else {
+            showCommandFeedback("Nothing to compact")
+            return
+        }
+        isGenerating = true
+        defer { isGenerating = false }
+
+        let splitIndex = all.count - Self.keepRecent
+        let older = Array(all[..<splitIndex])
+
+        guard let summary = await generateSummary(older: older, existing: chat.compactedSummary),
+              !summary.isEmpty else {
+            return // generation failed; lastError set; chat untouched
+        }
+
+        chat.compactedSummary = summary
+        for message in older {
+            modelContext.delete(message)
+        }
+        chat.updatedAt = .now
+        try? modelContext.save()
+    }
+
+    /// Asks the engine to condense `older` (plus any existing summary) into a
+    /// compact context block. Returns nil on failure (lastError set) so the
+    /// caller leaves the chat untouched.
+    private func generateSummary(older: [Message], existing: String?) async -> String? {
+        var turns: [ChatTurn] = []
+        if let existing, !existing.isEmpty {
+            turns.append(ChatTurn(role: .assistant, content: "[Previous summary]: \(existing)"))
+        }
+        for message in older {
+            turns.append(ChatTurn(role: message.role, content: message.content))
+        }
+        let request = ChatRequest(systemPrompt: Self.summarizationInstruction, history: turns)
+
+        var summary = ""
+        do {
+            for try await token in engine.generate(request: request) {
+                summary += token
+            }
+        } catch {
+            lastError = error.localizedDescription
+            return nil
+        }
+        return summary.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     func stop() {
         generationTask?.cancel()
     }
@@ -188,7 +262,7 @@ final class ChatViewModel {
             generationTask = nil
         }
         let request = ChatRequest(
-            systemPrompt: chat.systemPrompt,
+            systemPrompt: Self.systemContext(persona: chat.systemPrompt, summary: chat.compactedSummary),
             history: messages.map { ChatTurn(role: $0.role, content: $0.content) }
         )
         // Monotonic timing (spec decision 9): wall-clock Date can jump with
