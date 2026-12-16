@@ -149,4 +149,41 @@ struct SlashCommandDispatchTests {
         #expect(UIPasteboard.general.string == "untouched") // nothing copied
         #expect(vm.commandFeedback != nil)                  // feedback shown
     }
+
+    @Test func compactCommandTriggersCompaction() async throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        for i in 0..<6 {
+            ChatRepository.appendMessage(role: i % 2 == 0 ? .user : .assistant,
+                                         content: "message \(i)", to: chat, in: context)
+        }
+        let engine = CapturingEngine(summary: "CONDENSED", log: RequestLog())
+        let vm = ChatViewModel(chat: chat, modelContext: context, engine: engine)
+
+        vm.draft = "/compact"
+        await vm.send()
+
+        #expect(chat.compactedSummary == "CONDENSED")
+        #expect(vm.messages.count == ChatViewModel.keepRecent)
+    }
+
+    @Test func compactCommandOnShortChatShowsFeedback() async throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        for i in 0..<4 {
+            ChatRepository.appendMessage(role: i % 2 == 0 ? .user : .assistant,
+                                         content: "message \(i)", to: chat, in: context)
+        }
+        let engine = CapturingEngine(summary: "unused", log: RequestLog())
+        let vm = ChatViewModel(chat: chat, modelContext: context, engine: engine)
+
+        vm.draft = "/compact"
+        await vm.send()
+
+        #expect(vm.commandFeedback != nil)
+        #expect(vm.messages.count == 4)
+        #expect(chat.compactedSummary == nil)
+    }
 }

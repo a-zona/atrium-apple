@@ -118,6 +118,7 @@ struct ChatTranscriptView: View {
     @State private var exportItem: ExportFile?
     @State private var showModelPicker = false
     @State private var showModelParameters = false
+    @State private var showCompactSummary = false
 
     /// Writes chat.modelID through the context (picker selection), saving
     /// immediately. Upstream, RootView keys ChatDetailView on
@@ -147,6 +148,16 @@ struct ChatTranscriptView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 10) {
+                    if chat.compactedSummary != nil {
+                        Button {
+                            showCompactSummary = true
+                        } label: {
+                            Label("Conversation compacted", systemImage: "text.bubble")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                     ForEach(vm.messages) { message in
                         MessageBubble(
                             role: message.role,
@@ -269,6 +280,25 @@ struct ChatTranscriptView: View {
         }
         .sheet(isPresented: $showPersona) {
             PersonaSheet(chat: chat)
+        }
+        .sheet(isPresented: $showCompactSummary) {
+            if let summary = chat.compactedSummary {
+                NavigationStack {
+                    ScrollView {
+                        Text(summary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding()
+                    }
+                    .navigationTitle("Compacted Summary")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showCompactSummary = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium])
+            }
         }
         .sheet(isPresented: $showModelParameters) {
             if let model = currentModel {

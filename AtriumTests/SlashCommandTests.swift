@@ -8,6 +8,7 @@ struct SlashCommandTests {
         #expect(SlashCommand.parse("/clear") == .clear)
         #expect(SlashCommand.parse("/retry") == .retry)
         #expect(SlashCommand.parse("/copy") == .copy)
+        #expect(SlashCommand.parse("/compact") == .compact)
     }
 
     @Test func parsesCaseInsensitivelyAndIgnoresArgs() {
