@@ -118,6 +118,8 @@ final class ChatViewModel {
             await retryLast()
         case .copy:
             copyLastAssistantReply()
+        case .compact:
+            await compactConversation()
         }
     }
 

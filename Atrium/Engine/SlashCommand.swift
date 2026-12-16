@@ -14,6 +14,7 @@ enum SlashCommand: String, CaseIterable, Sendable {
     case clear
     case retry
     case copy
+    case compact
 
     /// The text the user types, e.g. "/status".
     var invocation: String { "/" + rawValue }
@@ -26,6 +27,7 @@ enum SlashCommand: String, CaseIterable, Sendable {
         case .clear: return "Delete all messages in this chat"
         case .retry: return "Re-run the last prompt"
         case .copy: return "Copy the last assistant reply"
+        case .compact: return "Summarize older messages into a compact context"
         }
     }
 
