@@ -7,6 +7,10 @@ final class Chat {
     var title: String
     var isPinned: Bool
     var systemPrompt: String?
+    /// Condensed summary of older messages, set by /compact. Injected into the
+    /// system context on subsequent turns so the model runs on the compacted
+    /// history. nil when the conversation hasn't been compacted.
+    var compactedSummary: String?
     /// InstalledModel id (ModelRegistry) this chat uses; nil → app default → mock.
     var modelID: String?
     var createdAt: Date
