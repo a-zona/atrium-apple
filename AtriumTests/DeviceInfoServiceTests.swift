@@ -60,11 +60,24 @@ struct DeviceInfoServiceTests {
         #endif
     }
 
-    @Test func deviceInfoRamUsedIsSane() {
-        // phys_footprint is the process's own memory; it is always present
-        // (simulator included) and can never exceed physical RAM.
+    @Test func systemMemoryMathComputesUsedExcludingFreeAndInactive() {
+        // 8 GB total, 16 KB pages (Apple Silicon). 1000 free + 500 inactive
+        // pages = 24_576_000 bytes reclaimable; "used" is everything else.
+        let used = SystemMemoryMath.usedBytes(
+            totalBytes: 8_000_000_000, freePages: 1_000, inactivePages: 500, pageSize: 16_384)
+        #expect(used == 8_000_000_000 - 24_576_000)
+    }
+
+    @Test func systemMemoryMathClampsAtZero() {
+        // Reclaimable exceeding total (an accounting quirk) must not go negative.
+        let used = SystemMemoryMath.usedBytes(
+            totalBytes: 1_000, freePages: 1_000, inactivePages: 0, pageSize: 16_384)
+        #expect(used == 0)
+    }
+
+    @Test func deviceInfoSystemRamUsedIsSane() {
         let info = DeviceInfoService().getDeviceInfo()
-        #expect(info.ramUsed >= 0)
-        #expect(info.ramUsed <= info.ramTotal, "Footprint cannot exceed physical RAM")
+        #expect(info.systemRamUsed >= 0)
+        #expect(info.systemRamUsed <= info.ramTotal, "System-wide used cannot exceed physical RAM")
     }
 }

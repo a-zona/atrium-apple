@@ -121,7 +121,7 @@ final class ChatViewModel {
         let usage = await engine.contextUsage()
         let contextLine = usage.map { "ctx \($0.usedTokens)/\($0.maxTokens)" } ?? "ctx n/a"
         let info = DeviceInfoService().getDeviceInfo()
-        let ramLine = "RAM \(formatGB(info.ramUsed))/\(formatGB(info.ramTotal)) GB"
+        let ramLine = "RAM \(formatGB(info.systemRamUsed))/\(formatGB(info.ramTotal)) GB"
         var lines = ["Model: \(modelName)", contextLine, ramLine]
         if let speed = generationSpeed {
             lines.append(String(format: "%.1f tok/s", speed))
