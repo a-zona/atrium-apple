@@ -23,7 +23,7 @@ enum HuggingFaceSearchSort: String, Sendable {
     // The live HF API rejects `sort=created` (HTTP 400); the accepted
     // parameter is `createdAt`. Verified against https://huggingface.co/api/models.
     case created = "createdAt"
-    case likes = "likes"  // verified: `sort=likes&direction=-1` orders by likes (#22)
+    case likes = "likes"  // verified: the API's default direction is descending for `sort=likes` (#22)
 }
 
 /// Queries the public (unauthenticated) HuggingFace model search API with
