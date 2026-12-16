@@ -35,6 +35,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: "Atrium records audio on your device for voice dictation. Audio never leaves your device."
+        NSSpeechRecognitionUsageDescription: "Atrium uses Apple's speech recognition to turn your voice into text for dictation. When on-device recognition is available, your audio is processed entirely on your device."
     dependencies:
       - framework: ./Vendors/llama.xcframework
         embed: true

@@ -10,11 +10,19 @@ import Foundation
 /// future engine (streaming, Apple-native) slots in behind this protocol.
 public protocol SpeechToTextEngine: Sendable {
     var displayName: String { get }
+    /// Whether transcribing requires Apple speech-recognition authorization
+    /// (the native engine does; whisper does not). DictationViewModel requests
+    /// it before recording when true. Defaults to false — see the extension.
+    var requiresSpeechAuthorization: Bool { get }
     /// Transcribe mono PCM samples at `sampleRate`. Returns the transcript
     /// (empty string for silence or unintelligible audio). THROWS on failure —
     /// never returns silently-empty on error (Plan 2 final-review M-1 lesson:
     /// the LLM path now does the same; dictation must not repeat the old sin).
     func transcribe(samples: [Float], sampleRate: Double) async throws -> String
+}
+
+extension SpeechToTextEngine {
+    public var requiresSpeechAuthorization: Bool { false }
 }
 
 public enum WhisperError: Error, Equatable {

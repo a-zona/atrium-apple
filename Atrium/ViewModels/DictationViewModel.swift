@@ -31,6 +31,7 @@ final class DictationViewModel {
 
     private let provider: STTEngineProvider
     private let permissionProvider: any MicPermissionProviding
+    private let speechPermissionProvider: any SpeechPermissionProviding
     private let capturerFactory: () -> any AudioCapturing
     /// internal: test seam (spec §6.2 cap; default = whisper's hard limit).
     var maxDuration: TimeInterval = WhisperEngine.maxAudioSeconds
@@ -44,10 +45,12 @@ final class DictationViewModel {
 
     init(provider: STTEngineProvider,
          permissionProvider: any MicPermissionProviding = MicPermissionProvider(),
+         speechPermissionProvider: any SpeechPermissionProviding = SpeechPermissionProvider(),
          capturerFactory: @escaping () -> any AudioCapturing = { AVAudioCapturer() },
          onTranscript: @escaping (String) -> Void) {
         self.provider = provider
         self.permissionProvider = permissionProvider
+        self.speechPermissionProvider = speechPermissionProvider
         self.capturerFactory = capturerFactory
         self.onTranscript = onTranscript
     }
@@ -103,7 +106,16 @@ final class DictationViewModel {
             ? await permissionProvider.request()
             : permissionProvider.state
         guard perm == .authorized else { failure = .permissionDenied; return }
-        guard provider.resolve() != nil else { failure = .sttModelMissing; return }
+        guard let engine = provider.resolve() else { failure = .sttModelMissing; return }
+        // Native dictation also needs speech-recognition authorization (#25);
+        // whisper doesn't. Denied reuses .permissionDenied (Settings is the fix
+        // either way); the copy can be made speech-specific later.
+        if engine.requiresSpeechAuthorization {
+            let speech = speechPermissionProvider.state == .notDetermined
+                ? await speechPermissionProvider.request()
+                : speechPermissionProvider.state
+            guard speech == .authorized else { failure = .permissionDenied; return }
+        }
 
         let capturer = capturerFactory()
         do { try capturer.start() } catch {

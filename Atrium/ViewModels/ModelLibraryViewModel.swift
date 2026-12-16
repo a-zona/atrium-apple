@@ -61,6 +61,9 @@ final class ModelLibraryViewModel {
     private(set) var isSearching: Bool = false
     /// User-facing failure message for the last search; nil on success.
     private(set) var searchError: String?
+    /// The user's dictation engine choice (#25), mirrored from the shared
+    /// STTEngineProvider preference so the picker is observable.
+    private(set) var dictationEngine: STTEngineProvider.DictationEngine
 
     init(catalog: Catalog, registry: ModelRegistry, downloadManager: DownloadManager, profile: DeviceProfile,
          sttProvider: STTEngineProvider = STTEngineProvider(registry: ModelRegistry(modelsDirectory: ModelRegistry.defaultDirectory)),
@@ -71,6 +74,7 @@ final class ModelLibraryViewModel {
         self.downloadManager = downloadManager
         self.profile = profile
         self.sttProvider = sttProvider
+        self.dictationEngine = sttProvider.dictationEngine
         self.searchClient = searchClient
         self.repoFileService = repoFileService
         refresh()
@@ -80,6 +84,13 @@ final class ModelLibraryViewModel {
     func refresh() {
         installed = (try? registry.list()) ?? []
         updateLoadedModelID()
+    }
+
+    /// Switches the dictation engine (#25): updates the observable mirror and
+    /// persists the choice so the next dictation resolve() picks it up.
+    func setDictationEngine(_ engine: STTEngineProvider.DictationEngine) {
+        dictationEngine = engine
+        sttProvider.dictationEngine = engine
     }
 
     var totalInstalledBytes: Int64 {
