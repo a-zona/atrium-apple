@@ -110,6 +110,14 @@ final class ContextCache: @unchecked Sendable {
         context = nil
         path = nil
     }
+
+    /// The file path of the model currently held in memory, or nil if none is
+    /// loaded. Lets Manage Models show which model occupies memory and offer an
+    /// eject control (#19).
+    var loadedPath: String? {
+        lock.lock(); defer { lock.unlock() }
+        return context != nil ? path : nil
+    }
 }
 
 /// Real-inference implementation of Plan 1's LanguageModelEngine protocol
@@ -131,6 +139,12 @@ struct LlamaEngine: LanguageModelEngine {
     /// changed per-model parameters. Safe to call with no model loaded.
     static func resetContextCache() {
         contextCache.invalidate()
+    }
+
+    /// The file path of the model currently held in memory, or nil if none is
+    /// loaded (#19 eject). Safe to read at any time.
+    static var loadedModelPath: String? {
+        contextCache.loadedPath
     }
 
     init(displayName: String, modelURL: URL, contextLength: Int, maxTokens: Int, temperature: Double,

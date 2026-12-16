@@ -172,6 +172,23 @@ final class ModelLibraryViewModel {
         refresh()
     }
 
+    /// The installed model currently held in memory, if any — drives the
+    /// "Loaded" badge and the eject control (#19). Matched by file path against
+    /// the engine's cached context.
+    var loadedModel: InstalledModel? {
+        guard let loadedPath = LlamaEngine.loadedModelPath else { return nil }
+        return installed.first { model in
+            (try? registry.modelURL(id: model.id))?.path == loadedPath
+        }
+    }
+
+    /// Frees the loaded model from memory (#19). The next generation reloads it
+    /// on demand. `refresh()` re-renders so the Loaded badge clears immediately.
+    func unloadLoadedModel() {
+        LlamaEngine.resetContextCache()
+        refresh()
+    }
+
     @discardableResult
     func addBYO(urlString: String) -> Bool {
         guard let parsed = HFGGUFURLParser.parse(urlString) else {

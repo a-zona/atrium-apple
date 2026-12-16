@@ -46,6 +46,14 @@ struct LlamaEngineTests {
         LlamaEngine.resetContextCache()
     }
 
+    @Test func loadedModelPathIsNilWithoutALoadedModel() {
+        // #19: with no model loaded there is nothing for the eject control to
+        // target. (The loaded case needs a real model — device pass, like
+        // integrationGeneratesAndStops.)
+        LlamaEngine.resetContextCache()
+        #expect(LlamaEngine.loadedModelPath == nil)
+    }
+
     @Test func llamaEngineSamplerDefaultsAreOff() {
         // Defaults must reproduce today's behavior exactly: top-k 0 and top-p
         // 1.0 are llama.cpp's "off" values, and 1234 is the seed the chain has
