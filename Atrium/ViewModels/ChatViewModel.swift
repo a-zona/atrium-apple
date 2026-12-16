@@ -1,6 +1,16 @@
 import Foundation
 import SwiftData
 import Observation
+import UIKit
+
+/// A read-only payload surfaced by an informational slash command (/status,
+/// /help). Presented as a dismissible sheet; never persisted, never sent to
+/// the model.
+struct CommandInfo: Identifiable {
+    let id = UUID()
+    let title: String
+    let body: String
+}
 
 /// Orchestrates one chat: draft → user message → streamed assistant reply.
 /// Error posture (spec §3.3): user text is never lost; failures are retryable.
@@ -19,6 +29,12 @@ final class ChatViewModel {
     /// token split across pieces is caught once the accumulation reassembles it.
     private var rawStreamText = ""
     var lastError: String?
+    /// Informational command output (/status, /help), presented as a sheet.
+    var commandInfo: CommandInfo?
+    /// True while the /clear confirmation alert is up.
+    var confirmingClear = false
+    /// Brief "Copied" confirmation after /copy; auto-clears after a moment.
+    var copiedFeedback = false
     /// Tokens per second over the current/last generation. Not reset in
     /// send(): the last value persists until the next generation publishes
     /// (a fresh chat gets a fresh VM via .id(), so nothing leaks across chats).
@@ -43,6 +59,12 @@ final class ChatViewModel {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isGenerating else { return }
         draft = ""
+        // Slash commands are intercepted here, before the model ever sees the
+        // text. Non-commands (including unknown "/foo" and paths) fall through.
+        if let command = SlashCommand.parse(text) {
+            await handle(command)
+            return
+        }
         await submit(text)
     }
 
@@ -68,6 +90,59 @@ final class ChatViewModel {
         let task = Task { await runGeneration() }
         generationTask = task
         await task.value
+    }
+
+    /// Dispatches a parsed slash command. Informational output is staged for
+    /// presentation (commandInfo / confirmingClear / copiedFeedback); it is
+    /// never appended to the transcript or sent to the model (Review Focus 3).
+    private func handle(_ command: SlashCommand) async {
+        switch command {
+        case .help:
+            commandInfo = CommandInfo(
+                title: "Commands",
+                body: SlashCommand.allCases.map { "\($0.invocation) — \($0.summary)" }
+                    .joined(separator: "\n")
+            )
+        case .status:
+            await composeStatus()
+        case .clear:
+            confirmingClear = true
+        case .retry:
+            await retryLast()
+        case .copy:
+            copyLastAssistantReply()
+        }
+    }
+
+    /// Composes the /status payload: model, live context occupancy, RAM
+    /// used/total, and the latest generation speed (when available).
+    private func composeStatus() async {
+        let modelName = engine is MockLanguageModelEngine ? "Mock (no model)" : engine.displayName
+        let usage = await engine.contextUsage()
+        let contextLine = usage.map { "ctx \($0.usedTokens)/\($0.maxTokens)" } ?? "ctx n/a"
+        let info = DeviceInfoService().getDeviceInfo()
+        let ramLine = "RAM \(formatGB(info.ramUsed))/\(formatGB(info.ramTotal)) GB"
+        var lines = ["Model: \(modelName)", contextLine, ramLine]
+        if let speed = generationSpeed {
+            lines.append(String(format: "%.1f tok/s", speed))
+        }
+        commandInfo = CommandInfo(title: "Status", body: lines.joined(separator: "\n"))
+    }
+
+    /// Copies the most recent assistant reply to the pasteboard and flashes a
+    /// brief confirmation.
+    private func copyLastAssistantReply() {
+        guard let last = messages.last(where: { $0.role == .assistant }) else { return }
+        UIPasteboard.general.string = last.content
+        copiedFeedback = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            copiedFeedback = false
+        }
+    }
+
+    private func formatGB(_ bytes: Int64) -> String {
+        String(format: "%.1f", Double(bytes) / 1_000_000_000)
     }
 
     func stop() {
