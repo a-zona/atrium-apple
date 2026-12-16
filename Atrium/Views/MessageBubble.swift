@@ -37,6 +37,16 @@ struct MessageBubble: View {
             .background(role == .user ? Color.accentColor : Color(.systemGray5), in: BubbleShape(isUser: role == .user))
             .foregroundStyle(role == .user ? .white : .primary)
     }
+
+    /// Formats a reply's persisted stats into a transcript caption
+    /// ("3.2s · 14.2 tok/s · 46 tokens"), or nil when there's nothing to show
+    /// (#23). Pure so it's unit-testable.
+    static func statsCaption(generationSeconds: Double?, tokenCount: Int?) -> String? {
+        guard let seconds = generationSeconds, seconds > 0,
+              let tokens = tokenCount, tokens > 0 else { return nil }
+        let rate = Double(tokens) / seconds
+        return String(format: "%.1fs · %.1f tok/s · %d tokens", seconds, rate, tokens)
+    }
 }
 
 /// Rounded bubble with the sender-side corner squared off.

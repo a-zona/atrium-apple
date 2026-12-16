@@ -323,14 +323,14 @@ final class ChatViewModel {
                 rawStreamText += token
                 streamingText = filterSpecialTokens(from: AssistantTextFilter.filter(rawStreamText))
             }
-            persistAssistantResponse()
+            persistAssistantResponse(start: start, pieceCount: pieceCount)
             publishSpeed(start: start, pieceCount: pieceCount)
             contextUsage = await engine.contextUsage()
         } catch is CancellationError {
             // User pressed stop: persist whatever streamed so far (spec §5.4).
             // AsyncThrowingStream may throw CancellationError on consumer
             // cancellation instead of finishing normally — handle both.
-            persistAssistantResponse()
+            persistAssistantResponse(start: start, pieceCount: pieceCount)
             // Both paths that persist partial output publish final stats.
             publishSpeed(start: start, pieceCount: pieceCount)
             contextUsage = await engine.contextUsage()
@@ -346,12 +346,18 @@ final class ChatViewModel {
     /// measured on the monotonic ContinuousClock. Zero pieces (or an
     /// implausibly short window) leaves the speed nil.
     private func publishSpeed(start: ContinuousClock.Instant, pieceCount: Int) {
-        guard pieceCount > 0 else { return }
+        guard pieceCount > 0, let seconds = Self.elapsedSeconds(from: start) else { return }
+        generationSpeed = Double(pieceCount) / seconds
+    }
+
+    /// Seconds since `start` on the monotonic clock, or nil for an implausibly
+    /// short window (≤1ms). Shared by the live speed publish and the per-message
+    /// stats (#23).
+    private static func elapsedSeconds(from start: ContinuousClock.Instant) -> Double? {
         let elapsed = ContinuousClock().now - start
         let seconds = Double(elapsed.components.seconds)
             + Double(elapsed.components.attoseconds) / 1e18
-        guard seconds > 0.001 else { return }
-        generationSpeed = Double(pieceCount) / seconds
+        return seconds > 0.001 ? seconds : nil
     }
 
     /// Strips common special/control tokens that models leak into generated
@@ -371,13 +377,16 @@ final class ChatViewModel {
         return filtered
     }
 
-    private func persistAssistantResponse() {
+    private func persistAssistantResponse(start: ContinuousClock.Instant, pieceCount: Int) {
         let finished = streamingText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !finished.isEmpty {
             // Stamp the reply with the model that produced it. The mock engine's
             // placeholder is never recorded (mirrors the export guard).
             let modelName = engine is MockLanguageModelEngine ? nil : engine.displayName
-            ChatRepository.appendMessage(role: .assistant, content: finished, to: chat, in: modelContext, modelName: modelName)
+            ChatRepository.appendMessage(role: .assistant, content: finished, to: chat, in: modelContext,
+                                         modelName: modelName,
+                                         generationSeconds: Self.elapsedSeconds(from: start),
+                                         tokenCount: pieceCount > 0 ? pieceCount : nil)
         }
         streamingText = ""
     }

@@ -28,12 +28,16 @@ enum ChatRepository {
         content: String,
         to chat: Chat,
         in context: ModelContext,
-        modelName: String? = nil
+        modelName: String? = nil,
+        generationSeconds: Double? = nil,
+        tokenCount: Int? = nil
     ) -> Message {
         let isFirstUserMessageOfUntitledChat =
             role == .user && chat.title == "New Chat" && chat.messages.isEmpty
         let message = Message(role: role, content: content)
         message.modelName = modelName
+        message.generationSeconds = generationSeconds
+        message.tokenCount = tokenCount
         message.chat = chat
         chat.messages.append(message)
         if isFirstUserMessageOfUntitledChat {
