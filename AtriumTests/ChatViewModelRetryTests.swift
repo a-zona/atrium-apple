@@ -43,6 +43,31 @@ struct ChatViewModelRetryTests {
         // arrays carry no guaranteed ordering.
         #expect(vm.messages[1].role == .assistant)
     }
+
+    @Test func resendAppendsUserMessageAndGenerates() async throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        var engine = MockLanguageModelEngine(tokenDelayNanoseconds: 0)
+        engine.response = "reply"
+        let vm = ChatViewModel(chat: chat, modelContext: context, engine: engine)
+
+        // Seed one user + one assistant turn.
+        vm.draft = "first prompt"
+        await vm.send()
+        #expect(vm.messages.count == 2)
+
+        // Re-send the first prompt as a brand-new turn (non-destructive).
+        await vm.resend("first prompt")
+
+        // History grew by a fresh user + assistant turn; the originals are intact.
+        #expect(vm.messages.count == 4)
+        #expect(vm.messages[0].role == .user)
+        #expect(vm.messages[0].content == "first prompt")
+        #expect(vm.messages[2].role == .user)
+        #expect(vm.messages[2].content == "first prompt")
+        #expect(vm.messages[3].role == .assistant)
+    }
 }
 
 /// Fails the first N attempts, then streams a fixed reply.

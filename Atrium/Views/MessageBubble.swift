@@ -3,6 +3,10 @@ import SwiftUI
 struct MessageBubble: View {
     let role: MessageRole
     let content: String
+    /// Long-press actions supplied by the transcript. `onResend` is nil for
+    /// assistant bubbles (only user turns can be re-sent).
+    var onCopy: (() -> Void)? = nil
+    var onResend: (() -> Void)? = nil
 
     var body: some View {
         HStack {
@@ -12,6 +16,14 @@ struct MessageBubble: View {
                 .padding(.vertical, 8)
                 .background(role == .user ? Color.accentColor : Color(.systemGray5), in: BubbleShape(isUser: role == .user))
                 .foregroundStyle(role == .user ? .white : .primary)
+                .contextMenu {
+                    if let onCopy {
+                        Button(action: onCopy) { Label("Copy", systemImage: "doc.on.doc") }
+                    }
+                    if let onResend {
+                        Button(action: onResend) { Label("Send again", systemImage: "arrow.up.circle") }
+                    }
+                }
             if role == .assistant { Spacer(minLength: 40) }
         }
     }
