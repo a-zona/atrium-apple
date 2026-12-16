@@ -202,24 +202,43 @@ final class ChatViewModel {
 
         let splitIndex = all.count - Self.keepRecent
         let older = Array(all[..<splitIndex])
+        let request = Self.summarizationRequest(older: older, existing: chat.compactedSummary)
 
-        guard let summary = await generateSummary(older: older, existing: chat.compactedSummary),
-              !summary.isEmpty else {
-            return // generation failed; lastError set; chat untouched
+        // Run the summary inside the cancellable generation task so Stop can
+        // abort an in-flight /compact (F3). The task captures only Sendable
+        // data (the request + a result box); the summary comes back via the box.
+        let box = SummaryBox()
+        let task = Task { box.value = await self.generateSummary(request: request) }
+        generationTask = task
+        await task.value
+        generationTask = nil
+
+        guard let summaryText = box.value else {
+            return // generation failed (lastError set) or cancelled by the user
+        }
+        guard !summaryText.isEmpty else {
+            showCommandFeedback("Couldn't summarize — try again") // F4: not a silent no-op
+            return
         }
 
-        chat.compactedSummary = summary
+        chat.compactedSummary = summaryText
         for message in older {
             modelContext.delete(message)
         }
         chat.updatedAt = .now
-        try? modelContext.save()
+        do {
+            try modelContext.save()
+        } catch {
+            // F8: surface a failed save instead of swallowing it — the chat looks
+            // compacted in memory but isn't persisted.
+            lastError = "Compaction couldn't be saved: \(error.localizedDescription)"
+        }
     }
 
-    /// Asks the engine to condense `older` (plus any existing summary) into a
-    /// compact context block. Returns nil on failure (lastError set) so the
-    /// caller leaves the chat untouched.
-    private func generateSummary(older: [Message], existing: String?) async -> String? {
+    /// Builds the summarization request from the messages to condense plus any
+    /// existing summary (folded in on re-compact). `ChatRequest` is Sendable, so
+    /// the cancellable task in `compactConversation` can capture it safely.
+    private static func summarizationRequest(older: [Message], existing: String?) -> ChatRequest {
         var turns: [ChatTurn] = []
         if let existing, !existing.isEmpty {
             turns.append(ChatTurn(role: .assistant, content: "[Previous summary]: \(existing)"))
@@ -227,17 +246,25 @@ final class ChatViewModel {
         for message in older {
             turns.append(ChatTurn(role: message.role, content: message.content))
         }
-        let request = ChatRequest(systemPrompt: Self.summarizationInstruction, history: turns)
+        return ChatRequest(systemPrompt: summarizationInstruction, history: turns)
+    }
 
+    /// Streams the condensed summary. Returns nil on failure (lastError set) or
+    /// user cancellation, so the caller leaves the chat untouched.
+    private func generateSummary(request: ChatRequest) async -> String? {
         var summary = ""
         do {
             for try await token in engine.generate(request: request) {
+                if Task.isCancelled { return nil } // F3: Stop was pressed
                 summary += token
             }
+        } catch is CancellationError {
+            return nil // F3: cancelled — not an error; the chat stays untouched
         } catch {
             lastError = error.localizedDescription
             return nil
         }
+        if Task.isCancelled { return nil }
         // The summary is injected into every later system prompt, so run it
         // through the same filter pipeline as assistant replies — a think block
         // or leaked special token must not be persisted into it.
@@ -350,4 +377,11 @@ final class ChatViewModel {
         }
         streamingText = ""
     }
+}
+
+/// Carries the compaction summary out of the cancellable task in
+/// `compactConversation` (F3). Written inside the task and read only after the
+/// task completes — never concurrently — hence @unchecked Sendable.
+private final class SummaryBox: @unchecked Sendable {
+    var value: String?
 }
