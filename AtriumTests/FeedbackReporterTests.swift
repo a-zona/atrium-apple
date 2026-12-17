@@ -1,9 +1,12 @@
 import Testing
 import Foundation
+import UIKit
+import UniformTypeIdentifiers
 @testable import Atrium
 
 /// The pre-filled-issue-link composer (#26). Pure string/URL logic, so it's
 /// unit-testable; the sheet + browser handoff are device-verified.
+@MainActor
 struct FeedbackReporterTests {
     @Test func titleUsesTypePrefixAndSummary() {
         #expect(FeedbackReporter.composeTitle(type: .bug, summary: "Crash on launch", description: "")
@@ -67,6 +70,29 @@ struct FeedbackReporterTests {
             type: .feature, summary: "a", description: "b", deviceInfo: "", screenshotCount: 0))
         #expect(bug.queryValue("labels") == "bug")
         #expect(feature.queryValue("labels") == "enhancement")
+    }
+
+    @Test func jpegEntriesSkipUndecodableData() throws {
+        // Review I-1: the issue body must only claim screenshots that were
+        // actually placed, so undecodable bytes are skipped and the count
+        // reflects what really lands on the pasteboard.
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2))
+        let png = try #require(renderer.image { _ in }.pngData())
+        let entries = FeedbackReporter.jpegPasteboardEntries(from: [png, Data([0x00, 0xFF])])
+        #expect(entries.count == 1)
+        #expect(entries[0][UTType.jpeg.identifier] != nil)
+    }
+
+    @Test func bodyCapsOverlongDescription() {
+        // Review I-2: an unbounded description can push the pre-filled URL past
+        // server URI limits — and the sheet is already dismissed by then, so
+        // the user's draft would be lost.
+        let long = String(repeating: "x", count: 20_000)
+        let body = FeedbackReporter.composeBody(type: .bug, summary: "", description: long,
+                                                deviceInfo: "", screenshotCount: 0)
+        #expect(body.count < 5000)
+        #expect(body.contains("truncated"))
+        #expect(!body.contains(long))
     }
 }
 

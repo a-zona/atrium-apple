@@ -1,7 +1,6 @@
 import SwiftUI
 import PhotosUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// In-app feedback sheet (#26): compose a bug/feature report, attach screenshots
 /// (copied to the clipboard on submit), and hand off to GitHub's pre-filled
@@ -73,11 +72,14 @@ struct FeedbackView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Next") {
                         Task { @MainActor in
-                            await copyScreenshotsToPasteboard()
+                            // Place first, then pass the ACTUAL placed count: a
+                            // failed load must not produce a false "copied" claim
+                            // (review I-1).
+                            let placed = await copyScreenshotsToPasteboard()
                             let url = FeedbackReporter.composeIssueURL(
                                 type: type, summary: summary, description: description,
                                 deviceInfo: Self.deviceInfoLine(),
-                                screenshotCount: pickerItems.count)
+                                screenshotCount: placed)
                             dismiss()
                             if let url {
                                 // Completion-handler form: in an async context the
@@ -96,21 +98,23 @@ struct FeedbackView: View {
     }
 
     /// Load the picked photos and place them on the pasteboard as JPEGs so the
-    /// user can paste them straight into the GitHub issue body.
+    /// user can paste them straight into the GitHub issue body. Returns the
+    /// number of entries actually placed — the caller passes THAT count into
+    /// the issue body, so the claim always matches the pasteboard (review I-1).
     @MainActor
-    private func copyScreenshotsToPasteboard() async {
-        guard !pickerItems.isEmpty else { return }
-        var items: [[String: Any]] = []
+    private func copyScreenshotsToPasteboard() async -> Int {
+        guard !pickerItems.isEmpty else { return 0 }
+        var datas: [Data] = []
         for item in pickerItems {
-            guard let data = try? await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data),
-                  let jpeg = image.jpegData(compressionQuality: 0.92) else { continue }
-            let entry: [String: Any] = [UTType.jpeg.identifier: jpeg]
-            items.append(entry)
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                datas.append(data)
+            }
         }
-        if !items.isEmpty {
-            UIPasteboard.general.items = items
+        let entries = FeedbackReporter.jpegPasteboardEntries(from: datas)
+        if !entries.isEmpty {
+            UIPasteboard.general.items = entries
         }
+        return entries.count
     }
 
     /// Device/app context appended to the issue body (useful for bug reports).
