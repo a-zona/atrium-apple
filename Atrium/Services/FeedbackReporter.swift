@@ -1,4 +1,6 @@
 import Foundation
+import UIKit
+import UniformTypeIdentifiers
 
 /// The kind of feedback a user is sending (#26). Maps to a GitHub label + title prefix.
 enum FeedbackType: String, CaseIterable, Sendable, Identifiable {
@@ -22,6 +24,11 @@ enum FeedbackReporter {
     static let repoURL = "https://github.com/a-zona/atrium-apple"
     /// Whole-title cap so a long summary can't produce an unwieldy URL/title.
     static let titleCap = 120
+    /// Description cap for the pre-filled body. Percent-encoding can triple the
+    /// byte count (space/newline → %XX), so 4,000 chars stays under typical
+    /// ~16 KB server URI limits even for pathological input; the user can paste
+    /// the remainder into the issue once it opens in the browser (review I-2).
+    static let descriptionCap = 4000
 
     /// "[Bug] <summary>", falling back to the description's first line, then a
     /// generic title; capped at `titleCap`.
@@ -51,7 +58,13 @@ enum FeedbackReporter {
             lines.append("**Summary:** \(trimmedSummary)")
         }
         lines.append("")
-        lines.append(description)
+        if description.count > descriptionCap {
+            lines.append(String(description.prefix(descriptionCap))) // grapheme-safe
+            lines.append("")
+            lines.append("…(truncated at \(descriptionCap) characters — paste the rest into the issue after it opens)")
+        } else {
+            lines.append(description)
+        }
         lines.append("")
         lines.append("---")
         if !deviceInfo.isEmpty {
@@ -78,5 +91,17 @@ enum FeedbackReporter {
             URLQueryItem(name: "labels", value: type.label),
         ]
         return components?.url
+    }
+
+    /// JPEG pasteboard entries for decodable image data; undecodable/unencodable
+    /// bytes are skipped. Callers pass `entries.count` — not their selection
+    /// count — to `composeBody`, so the issue never claims screenshots that
+    /// weren't actually copied (review I-1).
+    static func jpegPasteboardEntries(from data: [Data]) -> [[String: Any]] {
+        data.compactMap { bytes in
+            guard let image = UIImage(data: bytes),
+                  let jpeg = image.jpegData(compressionQuality: 0.92) else { return nil }
+            return [UTType.jpeg.identifier: jpeg]
+        }
     }
 }
