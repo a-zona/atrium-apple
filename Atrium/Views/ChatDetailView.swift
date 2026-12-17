@@ -135,6 +135,7 @@ struct ChatTranscriptView: View {
     @State private var exportItem: ExportFile?
     @State private var showModelPicker = false
     @State private var showCompactSummary = false
+    @State private var showFeedback = false
 
     /// Writes chat.modelID through the context (picker selection), saving
     /// immediately. Upstream, RootView keys ChatDetailView on
@@ -282,6 +283,11 @@ struct ChatTranscriptView: View {
                     } label: {
                         Label("Privacy", systemImage: "lock.shield")
                     }
+                    Button {
+                        showFeedback = true
+                    } label: {
+                        Label("Send Feedback…", systemImage: "exclamationmark.bubble")
+                    }
                     Menu("Export") {
                         Button("Markdown") { export(chat, as: .markdown) }
                         Button("JSON") { export(chat, as: .json) }
@@ -315,6 +321,9 @@ struct ChatTranscriptView: View {
         }
         .sheet(isPresented: $showPrivacy) {
             PrivacyView()
+        }
+        .sheet(isPresented: $showFeedback) {
+            FeedbackView()
         }
         .sheet(item: $exportItem) { item in
             ActivityView(items: [item.url])
