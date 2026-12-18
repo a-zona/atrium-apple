@@ -108,10 +108,13 @@ struct ModelLibraryView: View {
                     }
                 }
 
-                // Device info (Task 5): static hardware snapshot above the
-                // installed models. Refreshed once at view-model init.
+                // Device & app info (Task 5, #40): static hardware snapshot
+                // plus app/llama.cpp version and the repo link. Hardware part
+                // refreshed once at view-model init; version rows are static
+                // bundle/C-ABI reads. If deviceInfo is nil the whole section
+                // hides (pre-existing guard — not restructured).
                 if let info = viewModel.deviceInfo {
-                    Section("Device Info") {
+                    Section("Device & App Info") {
                         // Apple Silicon: CPU and GPU are the same chip, so one
                         // row reads cleaner than two (#11). cpuType is already
                         // the mapped chip name (e.g. "Apple M3").
