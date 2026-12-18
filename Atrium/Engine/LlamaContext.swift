@@ -17,6 +17,18 @@ enum LlamaEngineError: Error, LocalizedError {
     }
 }
 
+/// Box carrying the progress closure across the C `userData` boundary
+/// (mirrors the YieldCounter boxing pattern in MockLanguageModelEngine).
+/// Sendable by construction: the closure is immutable after init, and only
+/// the synchronous `llama_model_load_from_file` call invokes it while
+/// `LlamaContext.init` holds the sole references.
+private final class ProgressCallbackBox: Sendable {
+    let progress: @Sendable (Double) -> Bool
+    init(_ progress: @escaping @Sendable (Double) -> Bool) {
+        self.progress = progress
+    }
+}
+
 /// Actor-wrapped llama.cpp context, adapted from llama.cpp's official
 /// examples/llama.swiftui bridge (tag b13171), with these deliberate changes:
 /// - per-generation sampler chain (temperature is a completionInit parameter)
@@ -45,7 +57,15 @@ actor LlamaContext {
     /// Total context capacity (prompt + generation), stored for stats.
     private let nCtx: Int32
 
-    init(modelURL: URL, maxTokens: Int32, nCtx: Int32) throws {
+    /// - Parameter progress: optional load-progress callback, invoked from the
+    ///   synchronous llama.cpp load thread with values in 0...1. Returning
+    ///   `false` immediately aborts the load — `llama_model_load_from_file`
+    ///   then returns null and this init throws `.modelLoadFailed`. The
+    ///   closure runs on the C thread: it must NOT hop actors itself here
+    ///   (callers own thread-hopping). `nil` (the default) leaves
+    ///   `progress_callback` disabled — no behavior change for existing callers.
+    init(modelURL: URL, maxTokens: Int32, nCtx: Int32,
+         progress: (@Sendable (Double) -> Bool)? = nil) throws {
         self.nLen = maxTokens
         self.nCtx = nCtx
         LlamaBackend.ensureInitialized()
@@ -56,6 +76,31 @@ actor LlamaContext {
         #else
         modelParams.n_gpu_layers = 999 // full Metal offload on device
         #endif
+
+        // Progress plumbing: the closure crosses into C via an Unmanaged-passed
+        // box. The trampoline is capture-free (converts to a C function
+        // pointer) and calls the closure on the load thread, returning its Bool
+        // verbatim — `false` aborts the load per llama.h's contract.
+        var progressUserData: UnsafeMutableRawPointer?
+        if let progress {
+            let box = ProgressCallbackBox(progress)
+            modelParams.progress_callback = { progressValue, userData in
+                guard let userData else { return true }
+                let box = Unmanaged<ProgressCallbackBox>.fromOpaque(userData).takeUnretainedValue()
+                return box.progress(Double(progressValue))
+            }
+            // Retain for the duration of the synchronous load; the trampoline
+            // only ever takes unretained references, so the single release in
+            // the defer below (function scope — runs after the load, on both
+            // the success and throw paths) balances passRetained exactly:
+            // no leak, no over-release.
+            progressUserData = Unmanaged.passRetained(box).toOpaque()
+        }
+        defer {
+            if let progressUserData {
+                Unmanaged<ProgressCallbackBox>.fromOpaque(progressUserData).release()
+            }
+        }
 
         guard let model = llama_model_load_from_file(modelURL.path, modelParams) else {
             throw LlamaEngineError.modelLoadFailed(modelURL.path)

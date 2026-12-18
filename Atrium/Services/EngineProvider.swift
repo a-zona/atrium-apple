@@ -26,11 +26,19 @@ struct EngineProvider: Sendable {
     }
 
     func engine(for chat: Chat) -> any LanguageModelEngine {
-        let candidate = chat.modelID ?? defaultModelID
+        engine(forModelID: chat.modelID ?? defaultModelID)
+    }
+
+    /// The full resolution rule (chat modelID → persisted default → mock
+    /// fallback), lifted out of `engine(for:)` so Tasks 5-7 can resolve an
+    /// engine from a bare model id (e.g. the picker's selection) without a
+    /// Chat. A nil `modelID` falls back to `defaultModelID`.
+    func engine(forModelID modelID: String?) -> any LanguageModelEngine {
+        let candidate = modelID ?? defaultModelID
         guard let candidate, registry.contains(id: candidate),
               let model = (try? registry.list())?.first(where: { $0.id == candidate }) else {
-            if chat.modelID != nil {
-                logger.debug("Chat references unregistered model \(chat.modelID ?? "?", privacy: .public); using mock")
+            if modelID != nil {
+                logger.debug("Chat references unregistered model \(modelID ?? "?", privacy: .public); using mock")
             }
             return MockLanguageModelEngine()
         }
@@ -43,7 +51,9 @@ struct EngineProvider: Sendable {
             temperature: model.temperature ?? 0.7,
             topK: model.topK ?? 0,
             topP: model.topP ?? 1.0,
-            seed: model.seed ?? 1234
+            seed: model.seed ?? 1234,
+            modelID: model.id,
+            fileSizeBytes: model.sizeBytes
         )
     }
 }

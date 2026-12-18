@@ -2,7 +2,12 @@ import Testing
 import Foundation
 @testable import Atrium
 
+// Serialized: the Task 8 refreshLoadedState tests assert against the
+// process-wide LlamaEngine context cache and the shared ModelLoadCoordinator,
+// which parallel suites also mutate (same reasoning as LlamaEngineTests and
+// ModelLoadCoordinatorTests, review I-6).
 @MainActor
+@Suite(.serialized)
 struct ModelLibraryViewModelTests {
     private func makeVM(transport: any DownloadTransacting = FakeOKTransport()) throws -> (ModelLibraryViewModel, ModelRegistry, URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -189,6 +194,68 @@ struct ModelLibraryViewModelTests {
         #expect(!ModelLibraryViewModel.isModelLoaded(m, modelsDirectory: dir,
                                                      loadedPath: dir.appendingPathComponent("models/m2/m.gguf").path))
         #expect(!ModelLibraryViewModel.isModelLoaded(m, modelsDirectory: dir, loadedPath: nil))
+    }
+
+    // MARK: - Live loaded-state refresh (Task 8, issue #35)
+    //
+    // refreshLoadedState() re-derives loadedModelID from the engine's loaded
+    // path without re-reading the registry; the library view calls it on every
+    // ModelLoadCoordinator state change so the Loaded capsule and the Unload
+    // menu item react while the sheet is open.
+
+    @Test func refreshLoadedStateClearsLoadedIDAfterContextReset() throws {
+        let (vm, _, dir) = try makeVM()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        LlamaEngine.resetContextCache()
+        vm.refreshLoadedState()
+        #expect(vm.loadedModelID == nil)
+    }
+
+    // Env-gated like LlamaEngineTests: needs the real ATRIUM_TEST_MODEL file
+    // for a genuine load through the shared coordinator.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ATRIUM_TEST_MODEL"] != nil))
+    func refreshLoadedStatePicksUpLoadedModelID() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["ATRIUM_TEST_MODEL"])
+        // Hardlink the real weights into a fresh temp registry layout instead
+        // of copying gigabytes: loadedModelID matching is a STRING comparison
+        // (modelsDirectory + localPath), so the loaded path must be the link's.
+        // The hardlink keeps every side effect inside a temp directory — no
+        // registry.json written next to the real model. (Requires the model to
+        // live on the same volume as the temp directory.)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let gatedDir = dir.appendingPathComponent("models/gated", isDirectory: true)
+        try FileManager.default.createDirectory(at: gatedDir, withIntermediateDirectories: true)
+        let linkURL = gatedDir.appendingPathComponent("m.gguf")
+        do {
+            try FileManager.default.linkItem(atPath: path, toPath: linkURL.path)
+        } catch {
+            Issue.record("hardlink failed (\(error.localizedDescription)): ATRIUM_TEST_MODEL must live on the same volume as the temp directory")
+            return
+        }
+        defer { try? FileManager.default.removeItem(at: dir) }
+        defer { ModelLoadCoordinator.shared.unload() }
+        let registry = ModelRegistry(modelsDirectory: dir)
+        try registry.register(model(id: "gated", localPath: "models/gated/m.gguf"))
+        // Built while nothing matching is resident: the VM's own init snapshot
+        // must start at nil, so the expect below proves refreshLoadedState() —
+        // not construction — did the work.
+        let vm = ModelLibraryViewModel(
+            catalog: Catalog(version: 1, updatedAt: "2026-12-18T00:00:00+00:00", models: []),
+            registry: registry,
+            downloadManager: DownloadManager(registry: registry, transport: FakeOKTransport(),
+                                             fileSpaceProbe: FakePlentySpace()),
+            profile: DeviceProfile(totalRAMBytes: 4_000_000_000, chipName: "test", isSimulator: false))
+        #expect(vm.loadedModelID == nil)
+        let engine = LlamaEngine(displayName: "Gated", modelURL: linkURL,
+                                 contextLength: 2048, maxTokens: 64, temperature: 0.7,
+                                 modelID: "gated")
+        // Load through the shared coordinator exactly like the app does; the
+        // engine's modelURL is the link, so LlamaEngine.loadedModelPath is the
+        // path the registry entry above matches.
+        _ = try await ModelLoadCoordinator.shared.ensureLoaded(for: engine)
+        #expect(LlamaEngine.loadedModelPath == linkURL.path)
+        vm.refreshLoadedState()
+        #expect(vm.loadedModelID == "gated")
     }
 }
 

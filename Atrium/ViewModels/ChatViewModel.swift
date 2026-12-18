@@ -19,7 +19,9 @@ struct CommandInfo: Identifiable {
 final class ChatViewModel {
     let chat: Chat
     private let modelContext: ModelContext
-    private let engine: any LanguageModelEngine
+    /// The engine backing this chat. Rebindable in place (`updateEngine`) so a
+    /// model switch doesn't recreate the view — the composer draft survives.
+    private(set) var engine: any LanguageModelEngine
 
     var draft: String = ""
     private(set) var isGenerating = false
@@ -52,6 +54,14 @@ final class ChatViewModel {
         self.chat = chat
         self.modelContext = modelContext
         self.engine = engine
+    }
+
+    /// Swaps the engine backing this chat. Unconditional: an in-flight
+    /// generation keeps its already-created stream (it holds the old engine);
+    /// the next generation uses the new one. Nothing else about the VM — draft,
+    /// history, stats — is touched.
+    func updateEngine(_ newEngine: any LanguageModelEngine) {
+        engine = newEngine
     }
 
     var messages: [Message] {

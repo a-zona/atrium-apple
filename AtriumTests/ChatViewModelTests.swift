@@ -33,6 +33,16 @@ struct SplitTokenEngine: LanguageModelEngine {
     }
 }
 
+/// Identity-marker engine: unique displayName lets tests verify the VM rebound
+/// to *this* engine. Engines are value types (no `===`), so the displayName
+/// plays the identity tag.
+struct MarkerEngine: LanguageModelEngine {
+    let displayName: String
+    func generate(request: ChatRequest) -> AsyncThrowingStream<String, any Error> {
+        AsyncThrowingStream { $0.finish() }
+    }
+}
+
 @MainActor
 struct ChatViewModelTests {
     @Test func sendPersistsUserAndAssistantMessages() async throws {
@@ -154,5 +164,37 @@ struct ChatViewModelTests {
         // filter must reassemble and strip it. If filtering ever regressed to
         // per-piece, the marker would survive and this would not match.
         #expect(assistant.content == "Hello world")
+    }
+
+    // MARK: - In-place engine rebind (Task 5: model switches keep drafts)
+
+    @Test func updateEngineKeepsDraft() async throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        let vm = ChatViewModel(chat: chat, modelContext: context,
+                               engine: MockLanguageModelEngine(tokenDelayNanoseconds: 0))
+        vm.draft = "hello"
+
+        vm.updateEngine(MarkerEngine(displayName: "Other"))
+
+        // Rebinding the engine must not disturb the composer draft — that is
+        // the whole point of in-place rebind (vs. rebuilding the view).
+        #expect(vm.draft == "hello")
+    }
+
+    @Test func updateEngineSwapsEngine() async throws {
+        let container = try TestHelpers.makeContainer()
+        let context = container.mainContext
+        let chat = ChatRepository.createChat(in: context)
+        let vm = ChatViewModel(chat: chat, modelContext: context,
+                               engine: MockLanguageModelEngine(tokenDelayNanoseconds: 0))
+        let other = MarkerEngine(displayName: "Swapped In")
+
+        vm.updateEngine(other)
+
+        // Engines are value types, so identity is checked via the marker's
+        // unique displayName (private(set) is readable via @testable).
+        #expect(vm.engine.displayName == "Swapped In")
     }
 }

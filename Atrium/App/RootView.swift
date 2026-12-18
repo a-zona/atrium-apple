@@ -14,10 +14,11 @@ struct RootView: View {
                 ChatListView(selectedChat: $selectedChat, showSearch: $showSearch, selectedTagID: $selectedTagID)
             } detail: {
                 if let chat = selectedChat {
-                    // Identity includes modelID: switching models recreates
-                    // ChatDetailView, resetting its @State viewModel so the
-                    // engine resolved at construction matches the new choice.
-                    ChatDetailView(chat: chat).id("\(chat.id)-\(chat.modelID ?? "mock")")
+                    // Identity is the chat alone: switching models no longer
+                    // recreates the view — ChatTranscriptView.selectModel
+                    // rebinds the engine in place (Task 5), so the composer
+                    // draft survives a model switch.
+                    ChatDetailView(chat: chat).id(chat.id)
                 } else {
                     EmptyStateView()
                 }

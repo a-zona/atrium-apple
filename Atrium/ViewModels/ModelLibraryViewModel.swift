@@ -221,6 +221,18 @@ final class ModelLibraryViewModel {
         }?.id
     }
 
+    /// Re-derives `loadedModelID` from the engine's loaded path WITHOUT
+    /// re-reading the registry (Task 8, issue #35): ModelLibraryView calls
+    /// this from `.onChange(of: ModelLoadCoordinator.shared.state)` so the
+    /// Loaded capsule and the row-menu Unload item react to background
+    /// prefetch loads, picker ejects, and param-change invalidations while
+    /// the sheet is open. The `installed` snapshot is untouched — models
+    /// installed while the sheet is open still surface on the next
+    /// `refresh()`.
+    func refreshLoadedState() {
+        updateLoadedModelID()
+    }
+
     @discardableResult
     func addBYO(urlString: String) -> Bool {
         guard let parsed = HFGGUFURLParser.parse(urlString) else {

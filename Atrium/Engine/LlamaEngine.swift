@@ -76,28 +76,23 @@ final class ContextCache: @unchecked Sendable {
     /// alone — no new concurrent-load path.
     let generationGate = GenerationGate()
 
-    func context(for engine: LlamaEngine) throws -> LlamaContext {
-        lock.lock()
-        defer { lock.unlock() }
-        if path == engine.modelURL.path, let context {
-            return context
-        }
-        let context = try LlamaContext(
-            modelURL: engine.modelURL,
-            maxTokens: Int32(engine.maxTokens),
-            nCtx: Int32(engine.contextLength)
-        )
-        self.context = context
-        self.path = engine.modelURL.path
-        return context
-    }
-
     /// The cached context, but ONLY on a path match — never creates or loads
     /// a context. Stats queries must not force a model load (nil = no model
     /// loaded for this engine's path).
     func cachedContext(for engine: LlamaEngine) -> LlamaContext? {
         lock.lock(); defer { lock.unlock() }
         return path == engine.modelURL.path ? context : nil
+    }
+
+    /// Installs a freshly loaded context, replacing (and freeing) any resident
+    /// one — ModelLoadCoordinator's fresh-load path calls this when the load
+    /// finishes. The lock is held for the pointer swap only, never across an
+    /// await: loads run off the MainActor and install exactly once, at the end.
+    func install(_ context: LlamaContext, path: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        self.context = context
+        self.path = path
     }
 
     /// Drops the cached context so the next generation rebuilds it — used when
@@ -132,12 +127,38 @@ struct LlamaEngine: LanguageModelEngine {
     let topK: Int
     let topP: Double
     let seed: UInt32
+    /// Stable identifier of the model this engine loads (the registry's model
+    /// id); nil for ad-hoc/test engines. Task 4 wires EngineProvider to pass
+    /// the registry's real value.
+    let modelID: String?
+    /// On-disk size of the GGUF file, published as the `.loaded` resident
+    /// footprint; 0 for ad-hoc/test engines. Task 4 wires the real value.
+    let fileSizeBytes: Int64
 
     private static let contextCache = ContextCache()
 
     /// Forces the next generation to rebuild the model context, picking up
     /// changed per-model parameters. Safe to call with no model loaded.
+    ///
+    /// Also unloads the coordinator (scheduled on the MainActor) so the
+    /// observable load state never claims a model is resident after its
+    /// context was dropped — param-change/delete/eject call sites keep both
+    /// in sync. The scheduled unload calls `invalidateContextCache()` (not
+    /// this method), so there is no recursion: the cache is already empty
+    /// and re-invalidating is a harmless no-op.
     static func resetContextCache() {
+        contextCache.invalidate()
+        Task { @MainActor in
+            ModelLoadCoordinator.shared.unload()
+        }
+    }
+
+    /// Drops the cached context directly — ModelLoadCoordinator.unload() uses
+    /// this instead of resetContextCache(), which (Task 4) schedules a
+    /// coordinator unload; going through it here would recurse
+    /// (unload → resetContextCache → unload → …). Same cache effect;
+    /// safe to call with no model loaded.
+    static func invalidateContextCache() {
         contextCache.invalidate()
     }
 
@@ -147,8 +168,23 @@ struct LlamaEngine: LanguageModelEngine {
         contextCache.loadedPath
     }
 
+    /// Installs a freshly loaded context into the process-wide cache,
+    /// replacing any resident one. Door for ModelLoadCoordinator — the cache
+    /// itself is private to the engine layer.
+    static func installContext(_ context: LlamaContext, path: String) {
+        contextCache.install(context, path: path)
+    }
+
+    /// The live context for this engine's model, if it is already resident.
+    /// Never forces a load (nil otherwise). Door for
+    /// ModelLoadCoordinator.ensureLoaded's alreadyLoaded branch.
+    static func cachedContext(for engine: LlamaEngine) -> LlamaContext? {
+        contextCache.cachedContext(for: engine)
+    }
+
     init(displayName: String, modelURL: URL, contextLength: Int, maxTokens: Int, temperature: Double,
-         topK: Int = 0, topP: Double = 1.0, seed: UInt32 = 1234) {
+         topK: Int = 0, topP: Double = 1.0, seed: UInt32 = 1234,
+         modelID: String? = nil, fileSizeBytes: Int64 = 0) {
         self.displayName = displayName
         self.modelURL = modelURL
         self.contextLength = contextLength
@@ -157,6 +193,8 @@ struct LlamaEngine: LanguageModelEngine {
         self.topK = topK
         self.topP = topP
         self.seed = seed
+        self.modelID = modelID
+        self.fileSizeBytes = fileSizeBytes
     }
 
     /// Stats never force a model load: nil unless this engine's model is the
@@ -170,7 +208,14 @@ struct LlamaEngine: LanguageModelEngine {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let context = try Self.contextCache.context(for: self)
+                    // Load (or attach to an in-flight load of) this engine's
+                    // model THROUGH the coordinator, BEFORE the gate is
+                    // acquired — the spec's deadlock guard: never await the
+                    // coordinator while holding the generationGate, or a load
+                    // triggered by a queued generation could never start.
+                    // Throws LlamaEngineError.modelLoadFailed on a missing
+                    // file, surfaced to the stream's consumer as before.
+                    let context = try await ModelLoadCoordinator.shared.ensureLoaded(for: self)
                     // The whole clear→template→init→loop cycle runs inside the
                     // gate so concurrent generations on the shared cached
                     // context complete sequentially (Task 5 carry-forward).
