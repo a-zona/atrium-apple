@@ -63,10 +63,11 @@ struct ChatDetailView: View {
                 )
             } else {
                 Color.clear.onAppear {
+                    let engine = AppServices.shared.engineProvider.engine(for: chat)
                     let vm = ChatViewModel(
                         chat: chat,
                         modelContext: modelContext,
-                        engine: AppServices.shared.engineProvider.engine(for: chat)
+                        engine: engine
                     )
                     viewModel = vm
                     // A recording in flight when this chat view is destroyed
@@ -81,6 +82,7 @@ struct ChatDetailView: View {
                             vm.draft = vm.draft.isEmpty ? text : vm.draft + " " + text
                         }
                     )
+                    autoLoadIfNeeded(engine)
                 }
             }
         }
@@ -93,6 +95,33 @@ struct ChatDetailView: View {
             // push-to-talk is transient (spec §6.2).
             if let dictation, dictation.state == .recording { dictation.cancel() }
         }
+    }
+
+    /// Auto-load on chat open (spec §Chat lifecycle): start the resolved
+    /// model's load unless the coordinator's state already covers it or the
+    /// device fit grades `.notRecommended` (such models load only through the
+    /// picker, where the "may not run" alert can fire). `onAppear` may refire
+    /// (navigation pushes) — `ensureLoaded` is idempotent, so refiring is
+    /// safe. Mock-resolved chats load nothing.
+    private func autoLoadIfNeeded(_ engine: any LanguageModelEngine) {
+        let llama = engine as? LlamaEngine
+        let resolvedModelID = llama?.modelID
+        // Grade against the installed model's file size; if the registry
+        // entry vanished between resolution and here, skip auto-load
+        // conservatively — a missing file fails loudly at generation time.
+        var fit: DeviceFit = .notRecommended("model file missing")
+        if let resolvedModelID,
+           let model = AppServices.shared.engineProvider.installedModels()
+               .first(where: { $0.id == resolvedModelID }) {
+            fit = FitGrader.grade(fileSizeBytes: model.sizeBytes,
+                                  profile: DeviceProfileProvider.current())
+        }
+        guard ModelAutoLoadRule.shouldLoad(isMock: engine is MockLanguageModelEngine,
+                                           resolvedModelID: resolvedModelID,
+                                           state: ModelLoadCoordinator.shared.state,
+                                           fit: fit) else { return }
+        guard let llama else { return }
+        Task { try? await ModelLoadCoordinator.shared.ensureLoaded(for: llama) }
     }
 }
 
@@ -142,6 +171,22 @@ struct ChatTranscriptView: View {
         vm.updateEngine(resolved)
         guard newValue != nil, let llama = resolved as? LlamaEngine else { return }
         Task { try? await ModelLoadCoordinator.shared.ensureLoaded(for: llama) }
+    }
+
+    /// The nav bar's model status chip (Task 6): live load state of this
+    /// chat's resolved model. The caller supplies the display name and the
+    /// resolved model id (nil = mock resolution) from one engine resolution,
+    /// keeping the chip view pure — it only reads the coordinator's
+    /// observable state. Tapping opens the picker (same target as the old
+    /// name caption).
+    @ViewBuilder
+    private var modelChip: some View {
+        let engine = AppServices.shared.engineProvider.engine(for: chat)
+        ModelStatusChip(
+            displayName: engine.displayName,
+            resolvedModelID: (engine as? LlamaEngine)?.modelID,
+            onTap: { showModelPicker = true }
+        )
     }
 
     var body: some View {
@@ -252,14 +297,7 @@ struct ChatTranscriptView: View {
                         }
                         Text(chat.title).font(.headline).lineLimit(1)
                     }
-                    Button {
-                        showModelPicker = true
-                    } label: {
-                        Text(AppServices.shared.engineProvider.engine(for: chat).displayName)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
+                    modelChip
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {

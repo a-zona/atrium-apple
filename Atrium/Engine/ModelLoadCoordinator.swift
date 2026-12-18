@@ -100,6 +100,33 @@ func formatResidentGB(_ bytes: Int64) -> String {
     String(format: "%.1f GB", Double(bytes) / 1_000_000_000)
 }
 
+/// Whether opening a chat should auto-start the load for its resolved model
+/// (spec §Chat lifecycle: "Opening a chat auto-starts the load if its model
+/// isn't resident"). True only when ALL of:
+/// - the chat is backed by a real engine (not the mock fallback),
+/// - resolution produced a model id (`nil` = mock resolution),
+/// - the current state does not already cover that model — `.loaded`/
+///   `.loading` with the same modelID. An `.error` for the same model does
+///   NOT cover it, so reopening the chat retries a failed load. A state
+///   covering a *different* model does not cover this one either (the
+///   coordinator's cancelAndReplace handles the swap),
+/// - the device fit grades as runnable — `.notRecommended` models load only
+///   through the picker, where the "may not run" alert can fire (no
+///   minutes-long doomed load on chat open).
+enum ModelAutoLoadRule {
+    static func shouldLoad(isMock: Bool, resolvedModelID: String?, state: ModelLoadState, fit: DeviceFit) -> Bool {
+        guard !isMock, let resolvedModelID else { return false }
+        switch state {
+        case .loaded(let modelID, _, _, _), .loading(let modelID, _, _, _):
+            if modelID == resolvedModelID { return false }
+        case .idle, .error:
+            break
+        }
+        if case .notRecommended = fit { return false }
+        return true
+    }
+}
+
 /// Thread-safe abort flag for ONE in-flight load. The progress callback
 /// (llama.cpp's C load thread) reads it; the coordinator (MainActor) writes
 /// it on replace/cancel/unload. `Mutex` makes it `Sendable` without an
