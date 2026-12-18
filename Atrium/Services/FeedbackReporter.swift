@@ -14,6 +14,39 @@ enum FeedbackType: String, CaseIterable, Sendable, Identifiable {
     var displayName: String { self == .bug ? "Bug" : "Feature" }
 }
 
+/// Chat-scoped context captured automatically when the feedback sheet opens
+/// (#38): the visible chat error, the resolved model, and memory utilization.
+/// Every field is optional — when nothing is captured, the issue body is
+/// byte-identical to the plain composer output.
+struct FeedbackContext: Sendable, Equatable {
+    /// The chat's visible error, verbatim. The composer caps it at
+    /// `FeedbackReporter.errorTextCap`, so a pathological engine dump can't
+    /// blow the pre-filled URL's length budget.
+    var errorText: String?
+    /// Pre-formatted model line (e.g. "**Model:** Qwen3-4B"); nil for a
+    /// mock-resolved chat — the mock's "Mock Model" displayName is a dev
+    /// placeholder, so the model is omitted (same convention as export).
+    var modelLine: String?
+    /// Pre-formatted memory line (e.g. "Memory: 6.0 GB used · 2.4 GB available
+    /// to app").
+    var memoryLine: String?
+
+    static var empty: FeedbackContext { FeedbackContext() }
+
+    /// Pure factory (unit-testable): builds the context from the chat error,
+    /// the resolved model's display name (nil for the mock), and a fresh
+    /// device snapshot. The memory line uses decimal GB with one fraction
+    /// digit, matching the RAM badge and the resident-model readouts.
+    static func make(errorText: String?, modelDisplayName: String?,
+                     deviceInfo: DeviceInfo) -> FeedbackContext {
+        FeedbackContext(
+            errorText: errorText,
+            modelLine: modelDisplayName.map { "**Model:** \($0)" },
+            memoryLine: "Memory: \(formatResidentGB(deviceInfo.systemRamUsed)) used · \(formatResidentGB(deviceInfo.ramAvailable)) available to app"
+        )
+    }
+}
+
 /// Composes a pre-filled GitHub "new issue" URL + body for in-app feedback (#26).
 ///
 /// The app holds NO GitHub credentials: the user reviews and submits the issue in
@@ -29,6 +62,12 @@ enum FeedbackReporter {
     /// ~16 KB server URI limits even for pathological input; the user can paste
     /// the remainder into the issue once it opens in the browser (review I-2).
     static let descriptionCap = 4000
+    /// Cap for the auto-captured chat error (#38): engine error strings can be
+    /// long, and the body must stay within the URL-length budget (see
+    /// `descriptionCap`). The cap lives in the composer — the single rendering
+    /// point — so every path that builds a context stays bounded, and it never
+    /// touches the user's own description (which keeps its own cap).
+    static let errorTextCap = 1000
 
     /// "[Bug] <summary>", falling back to the description's first line, then a
     /// generic title; capped at `titleCap`.
@@ -47,11 +86,24 @@ enum FeedbackReporter {
         return String(title.prefix(titleCap))
     }
 
-    /// The issue body: type, optional summary, the description, device context,
-    /// and a paste hint when screenshots were attached.
+    /// The issue body: the captured chat error (first — maintainers see it
+    /// before anything else), type, optional summary, the description, the
+    /// device/model/memory context, and a paste hint when screenshots were
+    /// attached.
     static func composeBody(type: FeedbackType, summary: String, description: String,
-                            deviceInfo: String, screenshotCount: Int) -> String {
+                            deviceInfo: String, screenshotCount: Int,
+                            context: FeedbackContext = .empty) -> String {
         var lines: [String] = []
+        // Error section first (#38): it explains the report before the user's
+        // own words. Capped here — the single rendering point — at
+        // `errorTextCap`; the description below keeps its own independent cap.
+        if let error = context.errorText {
+            let capped = error.count > errorTextCap
+                ? String(error.prefix(errorTextCap)) + "…" // grapheme-safe
+                : error
+            lines.append("**Error:** \(capped)")
+            lines.append("")
+        }
         lines.append("**Type:** \(type == .bug ? "🐛 Bug report" : "✨ Feature request")")
         let trimmedSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedSummary.isEmpty {
@@ -70,6 +122,13 @@ enum FeedbackReporter {
         if !deviceInfo.isEmpty {
             lines.append(deviceInfo)
         }
+        // Model + memory context (#38), right under the device line.
+        if let modelLine = context.modelLine, !modelLine.isEmpty {
+            lines.append(modelLine)
+        }
+        if let memoryLine = context.memoryLine, !memoryLine.isEmpty {
+            lines.append(memoryLine)
+        }
         if screenshotCount > 0 {
             let plural = screenshotCount == 1 ? "" : "s"
             lines.append("")
@@ -80,14 +139,16 @@ enum FeedbackReporter {
 
     /// `https://github.com/<repo>/issues/new?title=…&body=…&labels=…` (percent-encoded).
     static func composeIssueURL(type: FeedbackType, summary: String, description: String,
-                                deviceInfo: String, screenshotCount: Int) -> URL? {
+                                deviceInfo: String, screenshotCount: Int,
+                                context: FeedbackContext = .empty) -> URL? {
         var components = URLComponents(string: "\(repoURL)/issues/new")
         components?.queryItems = [
             URLQueryItem(name: "title",
                          value: composeTitle(type: type, summary: summary, description: description)),
             URLQueryItem(name: "body",
                          value: composeBody(type: type, summary: summary, description: description,
-                                            deviceInfo: deviceInfo, screenshotCount: screenshotCount)),
+                                            deviceInfo: deviceInfo, screenshotCount: screenshotCount,
+                                            context: context)),
             URLQueryItem(name: "labels", value: type.label),
         ]
         return components?.url

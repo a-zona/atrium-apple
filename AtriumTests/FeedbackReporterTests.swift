@@ -94,6 +94,82 @@ struct FeedbackReporterTests {
         #expect(body.contains("truncated"))
         #expect(!body.contains(long))
     }
+
+    // MARK: - Chat context (#38): error, model, memory
+
+    @Test func composeBodyIncludesErrorSectionWhenPresent() {
+        let context = FeedbackContext(errorText: "llama_decode failed: bad token",
+                                      modelLine: nil, memoryLine: nil)
+        let body = FeedbackReporter.composeBody(type: .bug, summary: "S", description: "It broke.",
+                                                deviceInfo: "dev", screenshotCount: 0,
+                                                context: context)
+        #expect(body.contains("**Error:**"))
+        #expect(body.contains("llama_decode failed: bad token"))
+        // No error (default `.empty`) → no empty "Error:" section at all, so
+        // the body stays byte-identical to the pre-#38 composer output.
+        let without = FeedbackReporter.composeBody(type: .bug, summary: "S", description: "It broke.",
+                                                   deviceInfo: "dev", screenshotCount: 0)
+        #expect(!without.contains("Error:"))
+    }
+
+    @Test func composeBodyErrorCapped() {
+        // The auto-captured chat error can be huge (engine dumps); it must not
+        // push the pre-filled URL past server URI limits the way the description
+        // cap exists for (review I-2) — but the user's OWN description must
+        // survive untruncated by the error cap.
+        let longError = String(repeating: "E", count: 10_000)
+        let description = "What I was doing: sent a message. What happened: red error."
+        let body = FeedbackReporter.composeBody(type: .bug, summary: "", description: description,
+                                                deviceInfo: "", screenshotCount: 0,
+                                                context: FeedbackContext(errorText: longError))
+        #expect(!body.contains(longError))
+        #expect(body.contains(String(longError.prefix(1000))))
+        #expect(body.contains("…"))
+        #expect(body.count < 1200) // 1,000-char cap + "…" + the usual boilerplate
+        #expect(body.contains(description))
+        // Exactly at the cap: passed through whole, no truncation marker.
+        let atCap = String(repeating: "E", count: 1000)
+        let bodyAtCap = FeedbackReporter.composeBody(type: .bug, summary: "", description: "d",
+                                                     deviceInfo: "", screenshotCount: 0,
+                                                     context: FeedbackContext(errorText: atCap))
+        #expect(bodyAtCap.contains(atCap))
+        #expect(!bodyAtCap.contains("…"))
+    }
+
+    @Test func composeBodyIncludesModelAndMemoryLines() throws {
+        let context = FeedbackContext(errorText: "boom",
+                                      modelLine: "**Model:** Qwen3-4B",
+                                      memoryLine: "Memory: 6.0 GB used · 2.4 GB available to app")
+        let body = FeedbackReporter.composeBody(type: .bug, summary: "", description: "It broke.",
+                                                deviceInfo: "📱 A18 Pro · iOS 27.0 · Atrium 1.0",
+                                                screenshotCount: 0, context: context)
+        #expect(body.contains("**Model:** Qwen3-4B"))
+        #expect(body.contains("Memory: 6.0 GB used · 2.4 GB available to app"))
+        // The error section appears BEFORE the description — maintainers see it
+        // first.
+        let errorIndex = try #require(body.range(of: "**Error:**")).lowerBound
+        let descriptionIndex = try #require(body.range(of: "It broke.")).lowerBound
+        #expect(errorIndex < descriptionIndex)
+    }
+
+    @Test func feedbackContextMemoryLineFormatting() {
+        // Pure formatting: decimal GB (one fraction digit), matching the RAM
+        // badge / resident-model readouts (`String(format: "%.1f", bytes/1e9)`).
+        let device = DeviceInfo(cpuType: "A18 Pro", gpuName: nil, coreCount: 6,
+                                ramTotal: 8_000_000_000, systemRamUsed: 6_000_000_000,
+                                ramAvailable: 2_400_000_000, diskFree: 0, diskTotal: 0)
+        let context = FeedbackContext.make(errorText: "boom", modelDisplayName: "Qwen3-4B",
+                                           deviceInfo: device)
+        #expect(context.memoryLine == "Memory: 6.0 GB used · 2.4 GB available to app")
+        #expect(context.errorText == "boom")
+        #expect(context.modelLine == "**Model:** Qwen3-4B")
+        // Mock resolution passes a nil display name — the mock's "Mock Model"
+        // displayName is a dev placeholder (the export convention omits it too).
+        let mock = FeedbackContext.make(errorText: nil, modelDisplayName: nil, deviceInfo: device)
+        #expect(mock.modelLine == nil)
+        #expect(mock.errorText == nil)
+        #expect(FeedbackContext.empty == FeedbackContext())
+    }
 }
 
 private extension URL {
