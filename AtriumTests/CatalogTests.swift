@@ -6,7 +6,7 @@ struct CatalogTests {
     @Test func bundledCatalogLoadsAndIsValid() throws {
         let catalog = try CatalogStore.loadBundled()
         #expect(catalog.version >= 1)
-        #expect(catalog.models.count == 9)
+        #expect(catalog.models.count == 17)
         let ids = Set(catalog.models.map(\.id))
         #expect(ids.count == catalog.models.count) // unique ids
         for entry in catalog.models {
@@ -45,6 +45,50 @@ struct CatalogTests {
         #expect(small.sizeBytes == 487_601_967)
         #expect(small.sha256 == "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b")
         // LLM entries keep their kind
-        #expect(CatalogStore.entries(ofKind: .languageModel, in: catalog).count == 7)
+        #expect(CatalogStore.entries(ofKind: .languageModel, in: catalog).count == 15)
+    }
+
+    // MARK: - Catalog expansion (issue #39, phase 8)
+
+    @Test func catalogVersionIsBumped() throws {
+        let catalog = try CatalogStore.loadBundled()
+        #expect(catalog.version == 2)
+    }
+
+    @Test func catalogIdsAreUnique() throws {
+        let catalog = try CatalogStore.loadBundled()
+        let ids = catalog.models.map(\.id)
+        #expect(Set(ids).count == ids.count) // no duplicates, no shadowing
+        let newIDs = [
+            "qwen3-8b-q4",
+            "gemma-3-12b-qat",
+            "llama-3.1-8b-q4",
+            "ministral-3-8b-q4",
+            "qwen3-4b-abliterated-q4",
+            "qwen3-8b-abliterated-q4",
+            "dolphin3-8b-q4",
+            "gemma-3-12b-abliterated-q4",
+        ]
+        let idSet = Set(ids)
+        for id in newIDs {
+            #expect(idSet.contains(id), "missing new catalog entry: \(id)")
+        }
+    }
+
+    @Test func allSha256AreFullLfsOids() throws {
+        let catalog = try CatalogStore.loadBundled()
+        for entry in catalog.models {
+            #expect(
+                entry.sha256.wholeMatch(of: /^[0-9a-f]{64}$/) != nil,
+                "sha256 is not a full 64-char lowercase-hex LFS oid: \(entry.id)"
+            )
+        }
+    }
+
+    @Test func catalogCountsAfterExpansion() throws {
+        let catalog = try CatalogStore.loadBundled()
+        #expect(catalog.models.count == 17)
+        #expect(CatalogStore.entries(ofKind: .languageModel, in: catalog).count == 15)
+        #expect(CatalogStore.entries(ofKind: .speechToText, in: catalog).count == 2)
     }
 }
