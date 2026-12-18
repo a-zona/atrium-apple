@@ -220,6 +220,18 @@ struct ChatTranscriptView: View {
         )
     }
 
+    /// Auto-captured feedback context (#38), built when the sheet opens: the
+    /// chat's visible error, the resolved model (nil for the mock — its
+    /// "Mock Model" displayName is a dev placeholder, omitted like export
+    /// does), and a fresh memory snapshot at presentation time.
+    private var feedbackContext: FeedbackContext {
+        let engine = AppServices.shared.engineProvider.engine(for: chat)
+        let modelDisplayName = engine is MockLanguageModelEngine ? nil : engine.displayName
+        return FeedbackContext.make(errorText: vm.lastError,
+                                    modelDisplayName: modelDisplayName,
+                                    deviceInfo: DeviceInfoService().getDeviceInfo())
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -383,7 +395,7 @@ struct ChatTranscriptView: View {
             PrivacyView()
         }
         .sheet(isPresented: $showFeedback) {
-            FeedbackView()
+            FeedbackView(context: feedbackContext)
         }
         .sheet(item: $exportItem) { item in
             ActivityView(items: [item.url])

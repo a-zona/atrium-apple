@@ -7,6 +7,16 @@ import UIKit
 /// new-issue page. The app holds NO GitHub credentials — the user reviews,
 /// pastes their screenshots, and submits in the browser with their own login.
 struct FeedbackView: View {
+    /// Chat context captured at presentation time (#38): the visible chat
+    /// error, the resolved model, and memory utilization. Folded into the
+    /// pre-filled issue by the composer; empty for presentations from outside
+    /// a chat.
+    let context: FeedbackContext
+
+    init(context: FeedbackContext = .empty) {
+        self.context = context
+    }
+
     @Environment(\.dismiss) private var dismiss
     @State private var type: FeedbackType = .bug
     @State private var summary = ""
@@ -79,7 +89,8 @@ struct FeedbackView: View {
                             let url = FeedbackReporter.composeIssueURL(
                                 type: type, summary: summary, description: description,
                                 deviceInfo: Self.deviceInfoLine(),
-                                screenshotCount: placed)
+                                screenshotCount: placed,
+                                context: context)
                             dismiss()
                             if let url {
                                 // Completion-handler form: in an async context the
@@ -118,6 +129,8 @@ struct FeedbackView: View {
     }
 
     /// Device/app context appended to the issue body (useful for bug reports).
+    /// The captured model and memory lines (#38) render directly below this
+    /// line via `FeedbackContext`, so this line stays CPU·iOS·version as-is.
     private static func deviceInfoLine() -> String {
         let info = DeviceInfoService().getDeviceInfo()
         let os = ProcessInfo.processInfo.operatingSystemVersion
