@@ -1,6 +1,18 @@
 import Testing
 import Foundation
+import Synchronization
 @testable import Atrium
+
+/// Thread-safe collector of progress values reported from the C load thread
+/// (Task 2's gated tests run the progress closure on llama.cpp's loader
+/// thread, so it cannot await — hence the Mutex, mirroring YieldCounter).
+private final class ProgressRecorder: Sendable {
+    private let mutex = Mutex([Double]())
+    func record(_ value: Double) {
+        _ = mutex.withLock { $0.append(value) }
+    }
+    var values: [Double] { mutex.withLock { $0 } }
+}
 
 // Serialized: loadedModelPathIsNilWithoutALoadedModel asserts against the
 // process-wide LlamaEngine.contextCache, which integrationGeneratesAndStops
@@ -77,6 +89,52 @@ struct LlamaEngineTests {
         #expect(params.topK == 50)
         #expect(params.topP == 0.9)
         #expect(params.seed == 42)
+    }
+
+    // MARK: - Load-progress callback (Task 2, model-state UX)
+    // Env-gated like integrationGeneratesAndStops: they need a real model to
+    // observe llama.cpp's loader invoking the progress callback.
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ATRIUM_TEST_MODEL"] != nil))
+    func loadProgressReportsValues() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["ATRIUM_TEST_MODEL"])
+        let recorder = ProgressRecorder()
+        _ = try LlamaContext(modelURL: URL(fileURLWithPath: path),
+                             maxTokens: 64,
+                             nCtx: 2048) { value in
+            recorder.record(value)
+            return true
+        }
+        let values = recorder.values
+        #expect(!values.isEmpty, "expected at least one progress callback during load")
+        #expect(values.allSatisfy { (0.0...1.0).contains($0) },
+                "progress values must stay within 0...1, got \(values)")
+        #expect((values.last ?? -1) >= 0.9,
+                "load should finish near 1.0, values were \(values)")
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ATRIUM_TEST_MODEL"] != nil))
+    func loadProgressAbortThrowsModelLoadFailed() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["ATRIUM_TEST_MODEL"])
+        var caught: (any Error)?
+        do {
+            // Returning false on the first callback aborts the load:
+            // llama_model_load_from_file returns null, so init throws.
+            _ = try LlamaContext(modelURL: URL(fileURLWithPath: path),
+                                 maxTokens: 64,
+                                 nCtx: 2048) { _ in false }
+        } catch {
+            caught = error
+        }
+        guard let error = caught as? LlamaEngineError else {
+            Issue.record("expected a thrown LlamaEngineError, got \(String(describing: caught))")
+            return
+        }
+        if case .modelLoadFailed = error {
+            // Expected: the progress-driven abort surfaces as modelLoadFailed.
+        } else {
+            Issue.record("expected .modelLoadFailed, got \(error)")
+        }
     }
 }
 
