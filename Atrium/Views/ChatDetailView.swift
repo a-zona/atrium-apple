@@ -160,18 +160,21 @@ struct ChatTranscriptView: View {
     }
 
     /// The single choke point for model selection: writes `chat.modelID`,
-    /// saves, rebinds the engine in place (the composer draft survives — no
-    /// view rebuild), and prefetches the model load through
-    /// `ModelLoadCoordinator`. The prefetch is idempotent — an already-loaded
-    /// model returns instantly, and it dedupes with the auto-load on send and
-    /// with re-selection of the same model. Mock selection (`nil`) starts no
-    /// load.
+    /// saves, cancels any in-flight generation (spec §Chat lifecycle: a reply
+    /// from the old model must not keep streaming under the new model's chip —
+    /// the cancelled reply's partial output still persists), rebinds the
+    /// engine in place (the composer draft survives — no view rebuild), and
+    /// prefetches the model load through `ModelLoadCoordinator`. The prefetch
+    /// is idempotent — an already-loaded model returns instantly, and it
+    /// dedupes with the auto-load on send and with re-selection of the same
+    /// model. Mock selection (`nil`) starts no load.
     private func selectModel(_ newValue: String?) {
         chat.modelID = newValue
         do { try modelContext.save() } catch {
             logger.error("save failed: \(error, privacy: .public)")
         }
         let resolved = AppServices.shared.engineProvider.engine(forModelID: newValue)
+        vm.stop()
         vm.updateEngine(resolved)
         guard newValue != nil, let llama = resolved as? LlamaEngine else { return }
         Task { try? await ModelLoadCoordinator.shared.ensureLoaded(for: llama) }
