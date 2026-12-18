@@ -49,13 +49,16 @@ struct ChatDetailView: View {
                     showPrivacy: $showPrivacy,
                     showModelLibrary: $showModelLibrary,
                     onModelConfigChanged: { editedModelID in
-                        // Rebuild only when the edited model is the one this chat
-                        // uses — tweaking another model's parameters shouldn't tear
-                        // down the chat or drop the composer draft (review I-3).
+                        // Rebind only when the edited model is the one this chat
+                        // uses — tweaking another model's parameters shouldn't
+                        // affect this chat (review I-3). In-place rebind keeps
+                        // the composer draft; an in-flight generation keeps its
+                        // already-created stream (Task 5).
                         let chatModelID = chat.modelID
                             ?? AppServices.shared.engineProvider.defaultModelID
                         guard editedModelID == chatModelID else { return }
-                        rebuildChatViewModel()
+                        viewModel.updateEngine(
+                            AppServices.shared.engineProvider.engine(for: chat))
                     }
                 )
             } else {
@@ -66,9 +69,8 @@ struct ChatDetailView: View {
                         engine: AppServices.shared.engineProvider.engine(for: chat)
                     )
                     viewModel = vm
-                    // Rebuilt with the chat view (RootView identity includes
-                    // the model id) — nothing persists across rebuilds. A
-                    // recording in flight when the model switches is discarded
+                    // A recording in flight when this chat view is destroyed
+                    // (navigated away, or the chat itself deleted) is discarded
                     // via the .onDisappear cancel below: the VM is retained by
                     // its own session task (strong self for the loop's
                     // duration), so teardown must cancel it explicitly —
@@ -92,28 +94,6 @@ struct ChatDetailView: View {
             if let dictation, dictation.state == .recording { dictation.cancel() }
         }
     }
-
-    /// Drops the view model + dictation so the body's `.onAppear` re-creates
-    /// them — resolving an engine with the just-saved model parameters. Called
-    /// after the parameters sheet saves (mirrors the model-switch rebuild; the
-    /// composer draft is dropped, history is kept). Lives at struct level so the
-    /// assignments target the @State properties, not the `if let` bindings.
-    private func rebuildChatViewModel() {
-        // Mirror .onDisappear: a recording DictationViewModel is retained by its
-        // own session task, so nil-ing the @State alone would leave the mic hot
-        // with no visible UI. Cancel explicitly before dropping the reference.
-        if let dictation, dictation.state == .recording { dictation.cancel() }
-        // Stop any in-flight generation before dropping the VM — otherwise the
-        // old task keeps streaming invisibly and queues behind the new one on the
-        // gate (review I-4). The cancelled reply's partial output still persists.
-        viewModel?.stop()
-        // The library sheet is hosted by ChatTranscriptView but its flag lives
-        // here; nil-ing the VM tears the sheet down without dismissing it, so a
-        // stale `true` would re-present Manage Models on rebuild (review I-2).
-        showModelLibrary = false
-        viewModel = nil
-        dictation = nil
-    }
 }
 
 /// The transcript + composer, in its own view so `vm` can be @Bindable
@@ -126,7 +106,7 @@ struct ChatTranscriptView: View {
     @Binding var showPersona: Bool
     @Binding var showPrivacy: Bool
     @Binding var showModelLibrary: Bool
-    /// Rebuilds the chat's view model after a model's parameters are edited in
+    /// Rebinds the chat's engine after a model's parameters are edited in
     /// Manage Models, carrying that model's id so the chat ignores edits to
     /// models it doesn't use (review I-3). ChatDetailView owns the view model
     /// and supplies this.
@@ -137,20 +117,31 @@ struct ChatTranscriptView: View {
     @State private var showCompactSummary = false
     @State private var showFeedback = false
 
-    /// Writes chat.modelID through the context (picker selection), saving
-    /// immediately. Upstream, RootView keys ChatDetailView on
-    /// "\(chat.id)-\(chat.modelID ?? "mock")", so this rebuilds the view
-    /// model with the new engine (composer draft is lost — documented).
+    /// Picker selection writes through `selectModel` — the single choke point
+    /// for model switches (Task 5).
     private var modelIDBinding: Binding<String?> {
         Binding(
             get: { chat.modelID },
-            set: { newValue in
-                chat.modelID = newValue
-                do { try modelContext.save() } catch {
-                    logger.error("save failed: \(error, privacy: .public)")
-                }
-            }
+            set: { newValue in selectModel(newValue) }
         )
+    }
+
+    /// The single choke point for model selection: writes `chat.modelID`,
+    /// saves, rebinds the engine in place (the composer draft survives — no
+    /// view rebuild), and prefetches the model load through
+    /// `ModelLoadCoordinator`. The prefetch is idempotent — an already-loaded
+    /// model returns instantly, and it dedupes with the auto-load on send and
+    /// with re-selection of the same model. Mock selection (`nil`) starts no
+    /// load.
+    private func selectModel(_ newValue: String?) {
+        chat.modelID = newValue
+        do { try modelContext.save() } catch {
+            logger.error("save failed: \(error, privacy: .public)")
+        }
+        let resolved = AppServices.shared.engineProvider.engine(forModelID: newValue)
+        vm.updateEngine(resolved)
+        guard newValue != nil, let llama = resolved as? LlamaEngine else { return }
+        Task { try? await ModelLoadCoordinator.shared.ensureLoaded(for: llama) }
     }
 
     var body: some View {
