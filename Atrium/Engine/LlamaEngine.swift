@@ -159,6 +159,15 @@ struct LlamaEngine: LanguageModelEngine {
         contextCache.invalidate()
     }
 
+    /// Drops the cached context directly — ModelLoadCoordinator.unload() uses
+    /// this instead of resetContextCache() so that a future resetContextCache
+    /// which itself triggers coordinator cleanup (Task 4) cannot recurse back
+    /// into it (unload → resetContextCache → unload → …). Same effect today;
+    /// safe to call with no model loaded.
+    static func invalidateContextCache() {
+        contextCache.invalidate()
+    }
+
     /// The file path of the model currently held in memory, or nil if none is
     /// loaded (#19 eject). Safe to read at any time.
     static var loadedModelPath: String? {

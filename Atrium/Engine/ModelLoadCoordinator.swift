@@ -207,7 +207,10 @@ final class ModelLoadCoordinator {
         inFlight?.task.cancel()
         inFlight = nil
         // Drops the resident context — its deinit frees the llama resources.
-        LlamaEngine.resetContextCache()
+        // Direct invalidate, NOT resetContextCache(): Task 4 makes
+        // resetContextCache schedule a coordinator unload, so going through it
+        // here would recurse (unload → resetContextCache → unload → …).
+        LlamaEngine.invalidateContextCache()
         state = .idle
     }
 
