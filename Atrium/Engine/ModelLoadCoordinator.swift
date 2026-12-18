@@ -180,9 +180,11 @@ final class ModelLoadCoordinator {
                 return context
             case .awaitExisting:
                 guard let task = inFlight?.task else {
-                    // Cannot happen: beginLoad sets .loading and inFlight in
-                    // the same MainActor step, with no suspension between.
-                    // Defensive — start fresh rather than spin.
+                    // Defensive fallback — unreachable by construction:
+                    // beginLoad sets .loading and inFlight in the same
+                    // MainActor step, and the progress hop only publishes
+                    // .loading while inFlight is non-nil. Start fresh rather
+                    // than spin if the invariant is ever broken.
                     _ = try await beginLoad(for: engine).value
                     continue
                 }
@@ -244,10 +246,20 @@ final class ModelLoadCoordinator {
                         // the MainActor to publish progress.
                         guard !abort.isAborted else { return false }
                         Task { @MainActor in
-                            // Generation guard: if this load was replaced or
-                            // unloaded while the hop was queued, .loading now
-                            // belongs to a newer load — do not clobber it.
-                            guard generation == coordinator.loadGeneration else { return }
+                            // Drop stale hops. Generation guard: a replaced or
+                            // unloaded load's .loading would clobber the newer
+                            // load's state. The inFlight check closes the
+                            // same-generation reorder: publishLoaded publishes
+                            // .loaded and clears inFlight WITHOUT bumping the
+                            // generation, and MainActor jobs enqueued from
+                            // different threads are not FIFO — a hop queued
+                            // from the C load thread can land after .loaded.
+                            // (A matching generation with inFlight non-nil is
+                            // necessarily THIS load's entry: only beginLoad
+                            // installs inFlight, and only alongside a bumped
+                            // generation.)
+                            guard generation == coordinator.loadGeneration,
+                                  coordinator.inFlight != nil else { return }
                             coordinator.state = .loading(
                                 modelID: modelID, displayName: engine.displayName,
                                 modelPath: path, progress: value)
