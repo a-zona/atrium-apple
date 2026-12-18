@@ -130,6 +130,15 @@ struct ModelLibraryView: View {
                         LabeledContent("Disk Free") {
                             Text("\(info.diskFree / 1_000_000_000) GB / \(info.diskTotal / 1_000_000_000) GB")
                         }
+                        LabeledContent("App") {
+                            Text(AppInfo.versionLine)
+                        }
+                        LabeledContent("llama.cpp") {
+                            Text(AppInfo.llamaVersion)
+                        }
+                        LabeledContent("GitHub") {
+                            Link("atrium-apple", destination: AppInfo.githubURL)
+                        }
                     }
                 }
 
