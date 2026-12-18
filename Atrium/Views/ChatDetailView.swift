@@ -145,6 +145,10 @@ struct ChatTranscriptView: View {
     @State private var showModelPicker = false
     @State private var showCompactSummary = false
     @State private var showFeedback = false
+    /// Transient "Model unloaded" toast after an eject from the picker
+    /// (Task 7). Mirrors ChatViewModel.commandFeedback's pattern.
+    @State private var unloadToast: String?
+    @State private var unloadToastClearTask: Task<Void, Never>?
 
     /// Picker selection writes through `selectModel` — the single choke point
     /// for model switches (Task 5).
@@ -171,6 +175,30 @@ struct ChatTranscriptView: View {
         vm.updateEngine(resolved)
         guard newValue != nil, let llama = resolved as? LlamaEngine else { return }
         Task { try? await ModelLoadCoordinator.shared.ensureLoaded(for: llama) }
+    }
+
+    /// The chat's resolved model id for the picker's checkmarks (the Task 6
+    /// chip convention): `nil` when the engine resolves to the mock — a
+    /// mock-resolved chat checkmarks only the picker's Mock row. Covers the
+    /// unregistered-model-id fallback too: `engine(for:)` resolves it to the
+    /// mock, so the picker shows no checkmark on any installed model.
+    private var resolvedModelID: String? {
+        let provider = AppServices.shared.engineProvider
+        guard !(provider.engine(for: chat) is MockLanguageModelEngine) else { return nil }
+        return chat.modelID ?? provider.defaultModelID
+    }
+
+    /// Flashes the eject confirmation toast, auto-clearing after 1.5s —
+    /// mirrors ChatViewModel.showCommandFeedback (any pending clear is
+    /// cancelled first, so a rapid second eject isn't wiped out early).
+    private func showUnloadToast() {
+        unloadToast = "Model unloaded"
+        unloadToastClearTask?.cancel()
+        unloadToastClearTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            unloadToast = nil
+        }
     }
 
     /// The nav bar's model status chip (Task 6): live load state of this
@@ -358,9 +386,18 @@ struct ChatTranscriptView: View {
             ActivityView(items: [item.url])
         }
         .sheet(isPresented: $showModelPicker) {
-            ModelPickerSheet(modelID: modelIDBinding) {
-                showModelLibrary = true
-            }
+            ModelPickerSheet(
+                modelID: modelIDBinding,
+                resolvedModelID: resolvedModelID,
+                onEject: {
+                    vm.stop()
+                    ModelLoadCoordinator.shared.unload()
+                    showUnloadToast()
+                },
+                onManageModels: {
+                    showModelLibrary = true
+                }
+            )
         }
         .sheet(isPresented: $showModelLibrary) {
             ModelLibraryView(
@@ -463,6 +500,20 @@ struct ChatTranscriptView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: vm.commandFeedback)
+        // Task 7: eject confirmation toast (bottom overlay, same visual
+        // language as the command feedback above).
+        .overlay(alignment: .bottom) {
+            if let unloadToast {
+                Text(unloadToast)
+                    .font(.caption)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.bottom, 90)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: unloadToast)
     }
 
     // MARK: Dictation failure surfacing (spec §6.3)
