@@ -108,6 +108,49 @@ struct EngineProviderTests {
         #expect(engine?.seed == 42)
     }
 
+    // MARK: - engine(forModelID:) (Task 4: resolution lifted out of engine(for:))
+
+    /// The registry fixture registers with sizeBytes: 100 — the engine must
+    /// carry both the model id and the file size (the coordinator publishes
+    /// fileSizeBytes as the .loaded resident footprint).
+    @Test func engineForModelIDResolvesInstalledModel() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let registry = try registryWith(id: "rid", dir: dir)
+        let provider = EngineProvider(registry: registry)
+        let engine = provider.engine(forModelID: "rid") as? LlamaEngine
+        #expect(engine != nil)
+        #expect(engine?.modelID == "rid")
+        #expect(engine?.fileSizeBytes == 100)
+    }
+
+    @Test func engineForModelIDFallsBackToMock() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let registry = try registryWith(id: "known", dir: dir)
+        let provider = EngineProvider(registry: registry)
+        #expect(provider.engine(forModelID: "unknown-id") is MockLanguageModelEngine)
+    }
+
+    /// nil → the persisted default's engine; with no default at all → mock.
+    /// Sets and clears the default explicitly so the test is order-independent
+    /// against other tests that write "atrium.defaultModelID".
+    @Test func engineForNilModelIDUsesDefault() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let registry = try registryWith(id: "dflt", dir: dir)
+        let provider = EngineProvider(registry: registry)
+        provider.setDefaultModelID("dflt")
+        defer { provider.setDefaultModelID(nil) }
+        let engine = provider.engine(forModelID: nil) as? LlamaEngine
+        #expect(engine?.modelID == "dflt")
+        // No default persisted → mock fallback.
+        provider.setDefaultModelID(nil)
+        #expect(provider.engine(forModelID: nil) is MockLanguageModelEngine)
+    }
+
     @Test func missingParametersUseEngineDefaults() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

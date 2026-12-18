@@ -76,22 +76,6 @@ final class ContextCache: @unchecked Sendable {
     /// alone — no new concurrent-load path.
     let generationGate = GenerationGate()
 
-    func context(for engine: LlamaEngine) throws -> LlamaContext {
-        lock.lock()
-        defer { lock.unlock() }
-        if path == engine.modelURL.path, let context {
-            return context
-        }
-        let context = try LlamaContext(
-            modelURL: engine.modelURL,
-            maxTokens: Int32(engine.maxTokens),
-            nCtx: Int32(engine.contextLength)
-        )
-        self.context = context
-        self.path = engine.modelURL.path
-        return context
-    }
-
     /// The cached context, but ONLY on a path match — never creates or loads
     /// a context. Stats queries must not force a model load (nil = no model
     /// loaded for this engine's path).
@@ -155,14 +139,24 @@ struct LlamaEngine: LanguageModelEngine {
 
     /// Forces the next generation to rebuild the model context, picking up
     /// changed per-model parameters. Safe to call with no model loaded.
+    ///
+    /// Also unloads the coordinator (scheduled on the MainActor) so the
+    /// observable load state never claims a model is resident after its
+    /// context was dropped — param-change/delete/eject call sites keep both
+    /// in sync. The scheduled unload calls `invalidateContextCache()` (not
+    /// this method), so there is no recursion: the cache is already empty
+    /// and re-invalidating is a harmless no-op.
     static func resetContextCache() {
         contextCache.invalidate()
+        Task { @MainActor in
+            ModelLoadCoordinator.shared.unload()
+        }
     }
 
     /// Drops the cached context directly — ModelLoadCoordinator.unload() uses
-    /// this instead of resetContextCache() so that a future resetContextCache
-    /// which itself triggers coordinator cleanup (Task 4) cannot recurse back
-    /// into it (unload → resetContextCache → unload → …). Same effect today;
+    /// this instead of resetContextCache(), which (Task 4) schedules a
+    /// coordinator unload; going through it here would recurse
+    /// (unload → resetContextCache → unload → …). Same cache effect;
     /// safe to call with no model loaded.
     static func invalidateContextCache() {
         contextCache.invalidate()
@@ -214,7 +208,14 @@ struct LlamaEngine: LanguageModelEngine {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    let context = try Self.contextCache.context(for: self)
+                    // Load (or attach to an in-flight load of) this engine's
+                    // model THROUGH the coordinator, BEFORE the gate is
+                    // acquired — the spec's deadlock guard: never await the
+                    // coordinator while holding the generationGate, or a load
+                    // triggered by a queued generation could never start.
+                    // Throws LlamaEngineError.modelLoadFailed on a missing
+                    // file, surfaced to the stream's consumer as before.
+                    let context = try await ModelLoadCoordinator.shared.ensureLoaded(for: self)
                     // The whole clear→template→init→loop cycle runs inside the
                     // gate so concurrent generations on the shared cached
                     // context complete sequentially (Task 5 carry-forward).
