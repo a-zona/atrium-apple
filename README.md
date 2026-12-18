@@ -32,8 +32,9 @@ analytics, no cloud round-trips.
   too.
 - **Model parameters.** Per-model temperature, top-k, top-p, seed, max tokens,
   and context length, with safe reload handling when a parameter changes.
-- **On-device dictation.** Voice input via Whisper running entirely on your
-  device; audio never leaves it.
+- **On-device dictation.** Voice input via on-device speech recognition —
+  Apple's native recognizer by default, with Whisper selectable and as the
+  automatic fallback; audio never leaves the device.
 - **Reply stats.** Every assistant reply shows its generation time, token
   throughput (tok/s), and token count.
 - **Slash commands.** `/help`, `/status`, `/clear`, `/retry`, `/copy`, and
@@ -44,8 +45,9 @@ analytics, no cloud round-trips.
   picker has an "In memory" section, and one tap ejects the resident model.
 - **Chat export.** Export any conversation as Markdown or JSON and share it
   anywhere — your data is yours.
-- **In-app feedback.** Bug and feature reports are composed in-app (with
-  screenshot capture) and handed off as pre-filled GitHub issues; the app
+- **In-app feedback.** Bug and feature reports are composed in-app and handed
+  off as pre-filled GitHub issues; you can attach screenshots, which are
+  copied to your clipboard on submit for pasting into the issue. The app
   holds no GitHub credentials.
 - **Device & app info.** App version, llama.cpp runtime version, and a live
   RAM/CPU badge at a glance.
