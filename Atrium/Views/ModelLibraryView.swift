@@ -227,6 +227,15 @@ struct ModelLibraryView: View {
                 }
             }
             .navigationTitle("Models")
+            // Live loaded-state (Task 8, issue #35): the Installed section's
+            // Loaded capsule and Unload menu item read viewModel.loadedModelID,
+            // a snapshot refreshed only by refresh(). Watching the coordinator's
+            // state re-derives it whenever a background prefetch load, picker
+            // eject, or param-change invalidation moves what's resident — no
+            // visual change to the screen (spec non-goal).
+            .onChange(of: ModelLoadCoordinator.shared.state) { _, _ in
+                viewModel.refreshLoadedState()
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
