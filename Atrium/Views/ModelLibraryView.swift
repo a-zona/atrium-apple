@@ -15,8 +15,6 @@ struct ModelLibraryView: View {
     @Environment(\.dismiss) private var dismiss
     /// Installed model whose parameters are being edited (drives the params sheet).
     @State private var paramsModel: InstalledModel?
-    /// Drives the About sheet (app identity, #45).
-    @State private var showAbout = false
     /// Called after the user saves a model's parameters here, carrying that
     /// model's id, so an open chat re-resolves its engine — but only if it's the
     /// chat's own model (#18, review I-3). Nil when presented outside a chat.
@@ -274,14 +272,6 @@ struct ModelLibraryView: View {
                 viewModel.refreshLoadedState()
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showAbout = true
-                    } label: {
-                        Image(systemName: "info.circle")
-                    }
-                    .accessibilityLabel("About")
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
@@ -294,9 +284,6 @@ struct ModelLibraryView: View {
                     viewModel.refresh()
                     onConfigChanged?(model.id)
                 })
-            }
-            .sheet(isPresented: $showAbout) {
-                AboutView()
             }
         }
     }
