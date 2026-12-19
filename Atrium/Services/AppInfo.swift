@@ -2,8 +2,8 @@ import Foundation
 import llama
 
 /// Read-only identity surface (#40): app version, llama.cpp runtime version,
-/// and the repo link. Surfaced in Manage Models' About sheet (#45); the
-/// production consumer is AboutView, plus the AppInfoTests unit tests.
+/// and the repo link. Surfaced in Settings' About App section (#49); the
+/// production consumer is SettingsView, plus the AppInfoTests unit tests.
 enum AppInfo {
     /// CFBundleShortVersionString (e.g. "1.0"). The app bundle always carries
     /// it; the "?" fallback only fires for exotic bundle configurations.

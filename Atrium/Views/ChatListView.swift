@@ -15,6 +15,7 @@ struct ChatListView: View {
     @State private var showTagEditor = false
     @State private var tagToEdit: Tag?
     @State private var showModelLibrary = false
+    @State private var showSettings = false
 
     var body: some View {
         Group {
@@ -116,6 +117,23 @@ struct ChatListView: View {
             }
         }
         .listStyle(.sidebar)
+        // Settings gear pinned at the drawer's lower-left corner (#49 ruling).
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                Button {
+                    showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .foregroundStyle(.secondary)
+                        .padding(6)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Settings")
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
         .navigationTitle("Atrium")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -145,6 +163,9 @@ struct ChatListView: View {
                     vm.createTag(name: name, colorHex: colorHex)
                 }
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
         }
         .alert("Rename chat", isPresented: $showRenameAlert) {
             TextField("Title", text: $renameText)
