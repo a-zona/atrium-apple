@@ -155,7 +155,9 @@ final class ModelLibraryViewModel {
             destinationURL: registry.modelsRootURL().appendingPathComponent("\(entry.id)/\(entry.filename)"),
             expectedSHA256: entry.sha256,
             requiredFreeBytes: entry.sizeBytes + FitGrader.runtimeOverheadBytes,
-            model: InstalledModel(id: entry.id, displayName: entry.name, repoID: entry.repoID,
+            model: InstalledModel(id: entry.id,
+                                  displayName: entry.kind == .languageModel ? entry.canonicalName : entry.name,
+                                  repoID: entry.repoID,
                                   revision: entry.revision, filename: entry.filename, sizeBytes: 0,
                                   localPath: "", installedAt: .now, source: "catalog",
                                   catalogID: entry.id, contextLength: entry.contextLength)
@@ -243,9 +245,6 @@ final class ModelLibraryViewModel {
             return false
         }
         let id = "byo-\(parsed.repoID.replacingOccurrences(of: "/", with: "-"))-\(parsed.filename)"
-        let displayName = parsed.filename
-            .replacingOccurrences(of: ".gguf", with: "")
-            .replacingOccurrences(of: "_", with: " ")
         // In-flight duplicate guard, mirroring startDownload: a task that
         // exists and is NOT terminal means the download is already running —
         // ignore the duplicate rather than start a second download to the same
@@ -271,7 +270,9 @@ final class ModelLibraryViewModel {
             destinationURL: registry.modelsRootURL().appendingPathComponent("\(id)/\(parsed.filename)"),
             expectedSHA256: nil,
             requiredFreeBytes: FitGrader.runtimeOverheadBytes,
-            model: InstalledModel(id: id, displayName: displayName, repoID: parsed.repoID,
+            model: InstalledModel(id: id,
+                                  displayName: ModelNaming.canonical(repoID: parsed.repoID, filename: parsed.filename),
+                                  repoID: parsed.repoID,
                                   revision: parsed.revision, filename: parsed.filename, sizeBytes: 0,
                                   localPath: "", installedAt: .now, source: "byo",
                                   catalogID: nil, contextLength: 4096)
@@ -432,7 +433,7 @@ final class ModelLibraryViewModel {
             expectedSHA256: nil,
             requiredFreeBytes: file.sizeBytes + FitGrader.runtimeOverheadBytes,
             model: InstalledModel(id: id,
-                                  displayName: "\(QuantizationLabel.parse(fromFilename: file.path)) · \(repoID)",
+                                  displayName: ModelNaming.canonical(repoID: repoID, filename: filename),
                                   repoID: repoID, revision: "main", filename: filename, sizeBytes: 0,
                                   localPath: "", installedAt: .now, source: "huggingface",
                                   catalogID: nil, contextLength: 4096)

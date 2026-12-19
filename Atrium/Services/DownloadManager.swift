@@ -25,6 +25,9 @@ struct DownloadDescriptor: Sendable {
     /// Caller-supplied registration metadata (displayName, repoID, revision,
     /// catalogID, contextLength, source, filename). The manager overwrites id,
     /// sizeBytes, localPath, and installedAt at registration time.
+    /// `displayName` is derived canonically at the registration sites
+    /// (`<repoID>-<quantization>` via ModelNaming); STT entries keep the
+    /// catalog's friendly name (phase-11, spec user rulings).
     let model: InstalledModel
 }
 

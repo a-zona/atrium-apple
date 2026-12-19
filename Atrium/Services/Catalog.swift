@@ -19,6 +19,14 @@ struct CatalogEntry: Codable, Identifiable, Sendable, Equatable {
     let estimatedKVBytes: Int64
     let license: String
     let sha256: String
+
+    /// Canonical display name `<repoID>-<quantization>` for language-model
+    /// rows (phase-11). STT rows intentionally keep `name` — whisper's GGML
+    /// files carry no quantization and its friendly name (base vs small) is
+    /// strictly more informative (spec: user rulings).
+    var canonicalName: String {
+        ModelNaming.canonical(repoID: repoID, quantization: quantization)
+    }
 }
 
 struct Catalog: Codable, Sendable {
