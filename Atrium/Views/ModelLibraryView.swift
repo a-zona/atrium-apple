@@ -15,6 +15,8 @@ struct ModelLibraryView: View {
     @Environment(\.dismiss) private var dismiss
     /// Installed model whose parameters are being edited (drives the params sheet).
     @State private var paramsModel: InstalledModel?
+    /// Drives the About sheet (app identity, #45).
+    @State private var showAbout = false
     /// Called after the user saves a model's parameters here, carrying that
     /// model's id, so an open chat re-resolves its engine — but only if it's the
     /// chat's own model (#18, review I-3). Nil when presented outside a chat.
@@ -108,13 +110,14 @@ struct ModelLibraryView: View {
                     }
                 }
 
-                // Device & app info (Task 5, #40): static hardware snapshot
-                // plus app/llama.cpp version and the repo link. Hardware part
-                // refreshed once at view-model init; version rows are static
-                // bundle/C-ABI reads. If deviceInfo is nil the whole section
-                // hides (pre-existing guard — not restructured).
+                // Device info (Task 5): static hardware snapshot above the
+                // installed models — it informs model fit. App identity (app
+                // version, llama.cpp version, repo link) lives in the About
+                // sheet instead (#45). Refreshed once at view-model init. If
+                // deviceInfo is nil the whole section hides (pre-existing
+                // guard — not restructured).
                 if let info = viewModel.deviceInfo {
-                    Section("Device & App Info") {
+                    Section("Device Info") {
                         // Apple Silicon: CPU and GPU are the same chip, so one
                         // row reads cleaner than two (#11). cpuType is already
                         // the mapped chip name (e.g. "Apple M3").
@@ -129,15 +132,6 @@ struct ModelLibraryView: View {
                         }
                         LabeledContent("Disk Free") {
                             Text("\(info.diskFree / 1_000_000_000) GB / \(info.diskTotal / 1_000_000_000) GB")
-                        }
-                        LabeledContent("App") {
-                            Text(AppInfo.versionLine)
-                        }
-                        LabeledContent("llama.cpp") {
-                            Text(AppInfo.llamaVersion)
-                        }
-                        LabeledContent("GitHub") {
-                            Link("atrium-apple", destination: AppInfo.githubURL)
                         }
                     }
                 }
@@ -249,6 +243,14 @@ struct ModelLibraryView: View {
                 viewModel.refreshLoadedState()
             }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showAbout = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .accessibilityLabel("About")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
@@ -261,6 +263,9 @@ struct ModelLibraryView: View {
                     viewModel.refresh()
                     onConfigChanged?(model.id)
                 })
+            }
+            .sheet(isPresented: $showAbout) {
+                AboutView()
             }
         }
     }
