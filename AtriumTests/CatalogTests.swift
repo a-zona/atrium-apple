@@ -85,6 +85,23 @@ struct CatalogTests {
         }
     }
 
+    /// Phase-11 consistency pin: the quantization a `.gguf` language-model
+    /// filename parses to (uppercased) must equal the entry's authoritative
+    /// `quantization` field — so the catalog-displayed canonical name equals
+    /// the name a search/BYO-installed copy of the same file carries. STT is
+    /// exempt (GGML `.bin` files carry no quantization; friendly names by user
+    /// ruling).
+    @Test func ggufLanguageModelQuantizationMatchesFilename() throws {
+        let catalog = try CatalogStore.loadBundled()
+        for entry in catalog.models
+        where entry.kind == .languageModel && entry.filename.hasSuffix(".gguf") {
+            #expect(
+                QuantizationLabel.parse(fromFilename: entry.filename).uppercased() == entry.quantization,
+                "filename quantization disagrees with entry.quantization: \(entry.id)"
+            )
+        }
+    }
+
     @Test func catalogCountsAfterExpansion() throws {
         let catalog = try CatalogStore.loadBundled()
         #expect(catalog.models.count == 17)

@@ -19,6 +19,15 @@ struct CatalogEntry: Codable, Identifiable, Sendable, Equatable {
     let estimatedKVBytes: Int64
     let license: String
     let sha256: String
+
+    /// Canonical display name `<repoID>-<quantization>` for language-model
+    /// rows (phase-11). STT rows intentionally keep `name` — the whisper rows
+    /// carry only a uniform `fp16` quantization and share a repoID, so a
+    /// canonical join would collapse both to the same name and could not
+    /// distinguish base from small (spec: user rulings).
+    var canonicalName: String {
+        ModelNaming.canonical(repoID: repoID, quantization: quantization)
+    }
 }
 
 struct Catalog: Codable, Sendable {
