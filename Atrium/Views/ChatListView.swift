@@ -62,7 +62,13 @@ struct ChatListView: View {
                         TagPill(label: "All", isSelected: selectedTagID == nil) {
                             selectedTagID = nil
                         }
-                        ForEach(vm.allTags) { tag in
+                        // Explicit id keypath, not the Identifiable-based init:
+                        // in thin/incremental compilation this expression's
+                        // type-checking complexity made the compiler fail to
+                        // resolve Tag's macro-generated Identifiable conformance
+                        // (whole-module builds and tests were unaffected).
+                        // Tag.id is the persistent unique id — same identity.
+                        ForEach(vm.allTags, id: \.id) { tag in
                             TagPill(
                                 label: tag.name,
                                 colorHex: tag.colorHex,
