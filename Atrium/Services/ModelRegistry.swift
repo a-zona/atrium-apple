@@ -39,6 +39,19 @@ struct ModelRegistry {
         return base.appendingPathComponent("AtriumModels", isDirectory: true)
     }
 
+    /// Bundled catalog indexed by id, read + decoded ONCE (phase-11) so
+    /// `list()` never re-reads Catalog.json. Read/decode failure yields an
+    /// empty table: the catalog-name rule then never fires, while the
+    /// non-catalog and keep-stored rules still apply.
+    private static let bundledCatalogByID: [String: CatalogEntry] = {
+        let catalog = try? CatalogStore.loadBundled()
+        var table: [String: CatalogEntry] = [:]
+        for entry in catalog?.models ?? [] {
+            table[entry.id] = entry
+        }
+        return table
+    }()
+
     private var indexURL: URL { modelsDirectory.appendingPathComponent("registry.json") }
 
     /// Root directory for model weight files: `<modelsDirectory>/models`.
@@ -52,14 +65,36 @@ struct ModelRegistry {
         let data = try Data(contentsOf: indexURL)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode([InstalledModel].self, from: data)
+        // Legacy display names are normalized in memory only — no write-back
+        // on read (spec: normalization is deterministic and needs no migration).
+        return try decoder.decode([InstalledModel].self, from: data).map { normalized($0) }
+    }
+
+    /// Phase-11 legacy normalization (in order):
+    /// 1. `catalogID` resolves in the bundled catalog → language models take
+    ///    `entry.canonicalName`; STT keeps the friendly `entry.name` (user
+    ///    ruling — whisper GGML files carry no quantization).
+    /// 2. else non-catalog sources (byo/search) → canonical
+    ///    `<repoID>-<filename quantization>`.
+    /// 3. else (catalog entry no longer bundled) → stored name kept.
+    private func normalized(_ model: InstalledModel) -> InstalledModel {
+        var model = model
+        if let catalogID = model.catalogID, let entry = Self.bundledCatalogByID[catalogID] {
+            model.displayName = entry.kind == .languageModel ? entry.canonicalName : entry.name
+            return model
+        }
+        if model.source != "catalog" {
+            model.displayName = ModelNaming.canonical(repoID: model.repoID, filename: model.filename)
+        }
+        return model
     }
 
     func register(_ model: InstalledModel) throws {
         try ensureModelsDirectory()
         var all = try list()
         all.removeAll { $0.id == model.id }
-        all.append(model)
+        // Normalize before saving so re-registration self-heals registry.json.
+        all.append(normalized(model))
         try save(all)
     }
 

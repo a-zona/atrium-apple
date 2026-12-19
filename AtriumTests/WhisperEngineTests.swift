@@ -80,7 +80,10 @@ struct STTEngineProviderTests {
         withDefaultSTTModelID("whisper-base") {
             let engine = provider.resolve()
             #expect(engine != nil)
-            #expect(engine?.displayName == "Test whisper-base")
+            // Phase-11: the fixture's catalogID resolves in the bundled
+            // catalog, so list() normalization serves the STT entry's
+            // friendly catalog name instead of the stored fixture string.
+            #expect(engine?.displayName == "Whisper Base (multilingual)")
             let fake = engine as? FakeSTTEngine
             #expect(fake?.modelURL.path.hasPrefix(registry.modelsDirectory.path) == true)
         }
