@@ -110,8 +110,8 @@ struct ModelLibraryView: View {
 
                 // Device info (Task 5): static hardware snapshot above the
                 // installed models — it informs model fit. App identity (app
-                // version, llama.cpp version, repo link) lives in the About
-                // sheet instead (#45). Refreshed once at view-model init. If
+                // version, llama.cpp version, repo link) lives in Settings
+                // instead (#49). Refreshed once at view-model init. If
                 // deviceInfo is nil the whole section hides (pre-existing
                 // guard — not restructured).
                 if let info = viewModel.deviceInfo {

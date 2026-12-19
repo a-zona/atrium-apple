@@ -125,6 +125,7 @@ struct ChatListView: View {
                 } label: {
                     Image(systemName: "gearshape")
                         .foregroundStyle(.secondary)
+                        .padding(6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Settings")
