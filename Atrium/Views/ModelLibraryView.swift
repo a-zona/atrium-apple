@@ -342,8 +342,8 @@ struct ModelLibraryView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.name).font(.body)
-                    Text("\(entry.family) · \(entry.quantization) · \(entry.sizeBytes / 1_000_000) MB · \(entry.license)")
+                    Text(entry.canonicalName).font(.body)
+                    Text("\(entry.family) · \(entry.sizeBytes / 1_000_000) MB · \(entry.license)")
                         .font(.caption).foregroundStyle(.secondary)
                     fitBadge(entry)
                 }
