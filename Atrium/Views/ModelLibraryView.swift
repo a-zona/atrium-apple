@@ -15,6 +15,8 @@ struct ModelLibraryView: View {
     @Environment(\.dismiss) private var dismiss
     /// Installed model whose parameters are being edited (drives the params sheet).
     @State private var paramsModel: InstalledModel?
+    /// Drives the About sheet (app identity, #45).
+    @State private var showAbout = false
     /// Called after the user saves a model's parameters here, carrying that
     /// model's id, so an open chat re-resolves its engine — but only if it's the
     /// chat's own model (#18, review I-3). Nil when presented outside a chat.
@@ -108,13 +110,14 @@ struct ModelLibraryView: View {
                     }
                 }
 
-                // Device & app info (Task 5, #40): static hardware snapshot
-                // plus app/llama.cpp version and the repo link. Hardware part
-                // refreshed once at view-model init; version rows are static
-                // bundle/C-ABI reads. If deviceInfo is nil the whole section
-                // hides (pre-existing guard — not restructured).
+                // Device info (Task 5): static hardware snapshot above the
+                // installed models — it informs model fit. App identity (app
+                // version, llama.cpp version, repo link) lives in the About
+                // sheet instead (#45). Refreshed once at view-model init. If
+                // deviceInfo is nil the whole section hides (pre-existing
+                // guard — not restructured).
                 if let info = viewModel.deviceInfo {
-                    Section("Device & App Info") {
+                    Section("Device Info") {
                         // Apple Silicon: CPU and GPU are the same chip, so one
                         // row reads cleaner than two (#11). cpuType is already
                         // the mapped chip name (e.g. "Apple M3").
@@ -130,14 +133,29 @@ struct ModelLibraryView: View {
                         LabeledContent("Disk Free") {
                             Text("\(info.diskFree / 1_000_000_000) GB / \(info.diskTotal / 1_000_000_000) GB")
                         }
-                        LabeledContent("App") {
-                            Text(AppInfo.versionLine)
-                        }
-                        LabeledContent("llama.cpp") {
-                            Text(AppInfo.llamaVersion)
-                        }
-                        LabeledContent("GitHub") {
-                            Link("atrium-apple", destination: AppInfo.githubURL)
+                    }
+                }
+
+                // In memory (Task 2, #46): live view of what the engine
+                // currently holds, read directly from the coordinator in the
+                // body (Observation-tracked, same pattern as the picker's
+                // resident row). Ejecting here gives no toast — the section
+                // disappearing plus the Loaded capsule clearing is the
+                // feedback.
+                if case .loaded(_, let displayName, _, let residentBytes) = ModelLoadCoordinator.shared.state {
+                    Section("In memory") {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(displayName)
+                                Text("\(Atrium.formatResidentGB(residentBytes)) resident")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Eject") {
+                                ModelLoadCoordinator.shared.unload()
+                            }
+                            .buttonStyle(.bordered)
+                            .foregroundStyle(.red)
                         }
                     }
                 }
@@ -248,7 +266,22 @@ struct ModelLibraryView: View {
             .onChange(of: ModelLoadCoordinator.shared.state) { _, _ in
                 viewModel.refreshLoadedState()
             }
+            // Presentation-timing fix (#46): re-derive the loaded snapshot on
+            // every presentation — a load that completed before the sheet
+            // opened would otherwise leave the capsule stale until the next
+            // state transition. Idempotent; complements the onChange above.
+            .onAppear {
+                viewModel.refreshLoadedState()
+            }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showAbout = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .accessibilityLabel("About")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
@@ -261,6 +294,9 @@ struct ModelLibraryView: View {
                     viewModel.refresh()
                     onConfigChanged?(model.id)
                 })
+            }
+            .sheet(isPresented: $showAbout) {
+                AboutView()
             }
         }
     }
