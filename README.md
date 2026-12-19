@@ -93,6 +93,14 @@ automatically** unless you point them at local `.gguf` files:
 - `ATRIUM_TEST_MODEL` — path to a language-model `.gguf`.
 - `ATRIUM_TEST_MODEL_2` — path to a second language-model `.gguf`.
 
+The gated tests read the variables from the **test process's** environment,
+which is not your shell's. Passing them to an `xcodebuild test` command line —
+or setting them with `xcrun simctl spawn <device> launchctl setenv` — does not
+reach the simulator's test host (verified 2026-12-19), and the gated tests
+skip silently. Set them in the Xcode scheme instead: **Product → Scheme → Edit
+Scheme → Test → Arguments → Environment Variables**. Then confirm the gated
+tests **run** (not skip) before trusting a green suite.
+
 ### Design docs & issues
 
 Design specs and implementation plans live in [`docs/superpowers/`](docs/superpowers/).
