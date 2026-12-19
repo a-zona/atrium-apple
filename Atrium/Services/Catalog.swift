@@ -21,9 +21,10 @@ struct CatalogEntry: Codable, Identifiable, Sendable, Equatable {
     let sha256: String
 
     /// Canonical display name `<repoID>-<quantization>` for language-model
-    /// rows (phase-11). STT rows intentionally keep `name` — whisper's GGML
-    /// files carry no quantization and its friendly name (base vs small) is
-    /// strictly more informative (spec: user rulings).
+    /// rows (phase-11). STT rows intentionally keep `name` — the whisper rows
+    /// carry only a uniform `fp16` quantization and share a repoID, so a
+    /// canonical join would collapse both to the same name and could not
+    /// distinguish base from small (spec: user rulings).
     var canonicalName: String {
         ModelNaming.canonical(repoID: repoID, quantization: quantization)
     }
