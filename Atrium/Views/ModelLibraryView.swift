@@ -136,6 +136,30 @@ struct ModelLibraryView: View {
                     }
                 }
 
+                // In memory (Task 2, #46): live view of what the engine
+                // currently holds, read directly from the coordinator in the
+                // body (Observation-tracked, same pattern as the picker's
+                // resident row). Ejecting here gives no toast — the section
+                // disappearing plus the Loaded capsule clearing is the
+                // feedback.
+                if case .loaded(_, let displayName, _, let residentBytes) = ModelLoadCoordinator.shared.state {
+                    Section("In memory") {
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(displayName)
+                                Text("\(Atrium.formatResidentGB(residentBytes)) resident")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Eject") {
+                                ModelLoadCoordinator.shared.unload()
+                            }
+                            .buttonStyle(.bordered)
+                            .foregroundStyle(.red)
+                        }
+                    }
+                }
+
                 Section("Installed") {
                     if viewModel.installed.isEmpty {
                         Text("No models yet — download one below").foregroundStyle(.secondary)
@@ -240,6 +264,13 @@ struct ModelLibraryView: View {
             // eject, or param-change invalidation moves what's resident — no
             // visual change to the screen (spec non-goal).
             .onChange(of: ModelLoadCoordinator.shared.state) { _, _ in
+                viewModel.refreshLoadedState()
+            }
+            // Presentation-timing fix (#46): re-derive the loaded snapshot on
+            // every presentation — a load that completed before the sheet
+            // opened would otherwise leave the capsule stale until the next
+            // state transition. Idempotent; complements the onChange above.
+            .onAppear {
                 viewModel.refreshLoadedState()
             }
             .toolbar {

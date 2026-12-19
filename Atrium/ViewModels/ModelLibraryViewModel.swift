@@ -219,6 +219,9 @@ final class ModelLibraryViewModel {
         loadedModelID = installed.first {
             Self.isModelLoaded($0, modelsDirectory: registry.modelsDirectory, loadedPath: loadedPath)
         }?.id
+        // Diagnostics (#46): discriminate "nothing resident" (loadedPath nil)
+        // from "path mismatch" (loadedPath set, match nil). Zero behavior change.
+        logger.debug("updateLoadedModelID: loadedPath=\(loadedPath ?? "nil", privacy: .private) installed=\(self.installed.count, privacy: .public) match=\(self.loadedModelID ?? "nil", privacy: .private)")
     }
 
     /// Re-derives `loadedModelID` from the engine's loaded path WITHOUT
